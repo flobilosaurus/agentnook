@@ -36,6 +36,10 @@ run = "go test -count=1 ./test/e2e/..."
 [tasks."test:vm"]
 run = "AGENTNOOK_VM_SMOKE=1 go test -count=1 -run '^TestReal(VM|MiseVM|OpenCodeVM|ClaudeVM|NetworkVM|PrivateNetworkVM)$' -timeout 25m -v ./test/e2e/..."
 
+[tasks."test:herdr"]
+description = "Test real agent VMs against isolated Herdr TUI and Desktop backends"
+run = "AGENTNOOK_HERDR_SMOKE=1 go test -count=1 -run '^TestRealHerdrVM$' -timeout 25m -v ./test/e2e/..."
+
 [tasks.vet]
 run = "go vet ./..."
 

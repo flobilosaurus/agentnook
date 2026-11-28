@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ func testAgent(t *testing.T, name string) agents.Agent {
 
 func environment(t *testing.T) {
 	t.Helper()
+	t.Setenv("HC_TERMINAL_ID", "")
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("HERDR_PANE_ID", "host:p1")
 	t.Setenv("HERDR_SOCKET_PATH", "/host/herdr.sock")
@@ -52,7 +54,7 @@ func prepare(t *testing.T) *testBridge {
 		t.Fatalf("telemetry: %v", err)
 	}
 	t.Cleanup(l.Close)
-	b, err := Prepare(l)
+	b, err := Prepare(l, "pi", nil)
 	if err != nil || b == nil {
 		t.Fatalf("Herdr: %v", err)
 	}
@@ -87,11 +89,11 @@ func TestActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	if b, err := Prepare(nil); b != nil || err != nil {
+	if b, err := Prepare(nil, "pi", nil); b != nil || err != nil {
 		t.Fatal("activated without telemetry")
 	}
 	t.Setenv("AGENTNOOK_HERDR", "0")
-	if b, err := Prepare(l); b != nil || err != nil {
+	if b, err := Prepare(l, "pi", nil); b != nil || err != nil {
 		t.Fatal("ignored AGENTNOOK_HERDR")
 	}
 	t.Setenv("AGENTNOOK_HERDR", "")
@@ -104,10 +106,78 @@ func TestActivation(t *testing.T) {
 	for _, key := range []string{"HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"} {
 		old := os.Getenv(key)
 		t.Setenv(key, "")
-		if b, err := Prepare(l); b != nil || err != nil {
+		if b, err := Prepare(l, "pi", nil); b != nil || err != nil {
 			t.Fatalf("activated without %s", key)
 		}
 		t.Setenv(key, old)
+	}
+}
+
+func TestDesktopStatusAndCleanup(t *testing.T) {
+	environment(t)
+	l, err := telemetry.Prepare(testAgent(t, "pi"), true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var out bytes.Buffer
+	// In a nested TUI pane, status belongs to the inner pane, not Desktop.
+	t.Setenv("HC_TERMINAL_ID", "t7")
+	if b, err := Prepare(l, "pi", &out); err != nil || b == nil || b.terminal != nil {
+		t.Fatalf("expected TUI backend, got %v: %v", b, err)
+	} else {
+		b.Close()
+	}
+
+	t.Setenv("HERDR_ENV", "")
+	t.Setenv("PATH", t.TempDir()) // Desktop needs no host CLI or socket.
+	t.Setenv("AGENTNOOK_HERDR", "0")
+	if b, err := Prepare(l, "pi", &out); b != nil || err != nil {
+		t.Fatal("Desktop ignored opt-out")
+	}
+	t.Setenv("AGENTNOOK_HERDR", "1")
+	b, err := Prepare(l, "pi", &out)
+	if err != nil || b == nil {
+		t.Fatalf("Desktop: %v", err)
+	}
+	defer b.Close()
+	tb := &testBridge{Bridge: b, launch: l}
+	ctx := context.Background()
+	b.poll(ctx, b.started.Add(telemetry.StaleAfter)) // No initial report: don't clear foreign status.
+	for i, state := range []string{"idle", "idle", "working", "working", "blocked"} {
+		store(t, tb, uint64(i+1), state)
+		b.poll(ctx, b.started.Add(time.Duration(i+6)*time.Second))
+	}
+	b.poll(ctx, b.started.Add(16*time.Second)) // Stale status is removed.
+	store(t, tb, 6, "idle")
+	b.poll(ctx, b.started.Add(17*time.Second))
+	b.Close()
+	b.Close()
+	want := "\x1b]7501;state=idle:app=pi\x1b\\" +
+		"\x1b]7501;state=working:app=pi\x1b\\" +
+		"\x1b]7501;state=blocked:app=pi\x1b\\" +
+		"\x1b]7501;state=clear\x1b\\" +
+		"\x1b]7501;state=idle:app=pi\x1b\\" +
+		"\x1b]7501;state=clear\x1b\\"
+	if got := out.String(); got != want {
+		t.Fatalf("OSC status got %q, want %q", got, want)
+	}
+}
+
+func TestDesktopRejectsInvalidAgentName(t *testing.T) {
+	environment(t)
+	t.Setenv("HERDR_ENV", "")
+	t.Setenv("HC_TERMINAL_ID", "t7")
+	l, err := telemetry.Prepare(testAgent(t, "pi"), true, nil)
+	if err != nil || l == nil {
+		t.Fatalf("telemetry: %v", err)
+	}
+	defer l.Close()
+	var out bytes.Buffer
+	for _, name := range []string{"", "pi:state=clear", "pi\x1b\\"} {
+		if b, err := Prepare(l, name, &out); b != nil || err == nil {
+			t.Fatalf("accepted invalid agent name %q", name)
+		}
 	}
 }
 
@@ -119,12 +189,12 @@ func TestPrepareFailureDoesNotRemoveTelemetry(t *testing.T) {
 	}
 	defer l.Close()
 	t.Setenv("HERDR_PANE_ID", "--help\n")
-	if b, err := Prepare(l); b != nil || err == nil {
+	if b, err := Prepare(l, "pi", nil); b != nil || err == nil {
 		t.Fatal("accepted invalid pane")
 	}
 	t.Setenv("HERDR_PANE_ID", "host:p1")
 	t.Setenv("PATH", t.TempDir())
-	if b, err := Prepare(l); b != nil || err == nil {
+	if b, err := Prepare(l, "pi", nil); b != nil || err == nil {
 		t.Fatal("accepted missing CLI")
 	}
 	if _, err := os.Stat(l.Dir()); err != nil {
@@ -167,7 +237,7 @@ func TestHeartbeatReplayRecoveryAndRelease(t *testing.T) {
 	var states []string
 	var previous uint64
 	for _, args := range calls {
-		if !reflect.DeepEqual(args[:3], []string{"pane", args[1], "host:p1"}) || value(args, "--source") != "agentnook" || value(args, "--agent") != "agentnook" {
+		if !reflect.DeepEqual(args[:3], []string{"pane", args[1], "host:p1"}) || value(args, "--source") != "agentnook" || value(args, "--agent") != "pi" {
 			t.Fatal(args)
 		}
 		seq, _ := strconv.ParseUint(value(args, "--seq"), 10, 64)

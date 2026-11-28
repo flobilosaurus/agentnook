@@ -119,6 +119,8 @@ Managed images, installed tools, and saved project assignments. Assignment detai
 
 ## Herdr
 
-When you run `nook` interactively in a [Herdr](https://herdr.dev/) pane, it reports the status of Pi, OpenCode v2, or Claude Code to that pane. You can see which agent is working (`working`), ready (`idle`), or waiting for input (`blocked`) without switching tabs.
+When you run `nook` interactively in [Herdr TUI or Herdr Desktop](https://herdr.dev/), it reports the status of Pi, OpenCode v2, or Claude Code to that terminal: `idle`, `working`, or `blocked`. TUI uses the pane API; Desktop uses OSC 7501 on the host terminal and does not require the `herdr` CLI. Status is cleared when `nook` exits. Set `AGENTNOOK_HERDR=0` to disable forwarding to either backend.
 
-Herdr can notify you when an agent in a background tab needs attention (changes to `blocked`) or finishes (changes from `working` or `blocked` to `idle`).
+Herdr can notify you when a background terminal needs attention or finishes work.
+
+Run `mise run test:herdr` with `smolvm`, `herdr` (0.9.5), and `herdr-core` (0.1.22) on `PATH`. This opt-in test builds real agent images and checks startup status and cleanup for all three agents, plus `idle → working → blocked → idle` for Pi. It uses isolated servers without provider credentials and checks backend state, not GUI rendering or notifications.

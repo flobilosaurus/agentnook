@@ -75,7 +75,7 @@ func TestHerdrLaunchReportsAndCleansUpOnVMFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"--source agentnook", "--agent agentnook", "--state working", "agentnook_session_id=guest-session", "--clear-token agentnook_session_id", "release-agent test:p1"} {
+	for _, text := range []string{"--source agentnook", "--agent pi", "--state working", "agentnook_session_id=guest-session", "--clear-token agentnook_session_id", "release-agent test:p1"} {
 		if !strings.Contains(string(data), text) {
 			t.Fatalf("missing %q: %s", text, data)
 		}
