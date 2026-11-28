@@ -9,6 +9,10 @@ import (
 
 func (f realVMFixture) testPiEnvironmentForwarding(t *testing.T) {
 	testEnvironmentLaunches(t, func(t *testing.T, ctx context.Context, flags []string, want string) {
+		if len(flags) > 0 {
+			// The fresh workspace needs an explicit selection on its first launch.
+			flags = append([]string{"--agent", "pi", "--profile", "smoke"}, flags...)
+		}
 		cmd := f.command(ctx, append(flags, "--", "--offline", "--no-session")...)
 		cmd.Env = append(cmd.Env, exampleEnv+"="+want)
 		pi := startTestTerminal(t, cmd)

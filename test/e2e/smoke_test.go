@@ -54,6 +54,16 @@ type realVMFixture struct {
 	env             []string
 }
 
+// Keep project settings separate while reusing the built image and smoke profile.
+func (f realVMFixture) withWorkspace(t *testing.T, name string) realVMFixture {
+	t.Helper()
+	f.workspace = filepath.Join(filepath.Dir(f.workspace), name)
+	if err := os.Mkdir(f.workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
 func (f realVMFixture) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, launcher, args...)
 	cmd.Dir, cmd.Env = f.workspace, f.env
@@ -143,6 +153,10 @@ func TestRealVM(t *testing.T) {
 	if err := json.Unmarshal(auth, &credentials); err != nil || credentials == nil || len(credentials) != 0 {
 		t.Fatalf("expected a new, empty credential store; parse error: %v", err)
 	}
-	t.Run("EnvironmentForwarding", fixture.testPiEnvironmentForwarding)
-	t.Run("NetworkApproval", fixture.testPiNetworkApproval)
+	t.Run("EnvironmentForwarding", func(t *testing.T) {
+		fixture.withWorkspace(t, "env").testPiEnvironmentForwarding(t)
+	})
+	t.Run("NetworkApproval", func(t *testing.T) {
+		fixture.withWorkspace(t, "network").testPiNetworkApproval(t)
+	})
 }
