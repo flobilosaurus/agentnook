@@ -66,10 +66,15 @@ func TestLaunchDisposableLifecycleAndExitCodes(t *testing.T) {
 			t.Setenv("VM_TEST_FAIL", tc.failure)
 			const secret = "test-secret with spaces; $HOME\nsecond line"
 			t.Setenv("VM_TEST_SECRET", secret)
+			const apiKey = "test-only-credential-value"
+			t.Setenv("VM_TEST_API_KEY", apiKey)
 			script := `#!/bin/sh
 printf '%s %s\n' "$1" "$2" >> "$VM_TEST_LOG"
 printf '%s\000' "$@" > "$VM_TEST_LOG.$2"
 if [ "$2" = "$VM_TEST_FAIL" ]; then exit 7; fi
+if [ "$2" = start ]; then
+    [ "$VM_TEST_API_KEY" = test-only-credential-value ] || exit 8
+fi
 if [ "$2" = exec ]; then
     printf '%s' "$VM_TEST_SECRET" > "$VM_TEST_LOG.exec.env"
     exit ` + strconv.Itoa(tc.exit) + `
@@ -80,7 +85,8 @@ exit 0
 				t.Fatal(err)
 			}
 			pass := []string{"pi", "--print", "spaces ; $(echo nope)", "--select"}
-			args := []string{"machine", "run", "--net", "--block-private", "--allow-private", "10.20.0.0/16", "--interactive", "--from", "/private/image.smolmachine", "--cpus", "3", "--mem", "4096", "--storage", "8", "--user", "root", "--workdir", "/workspace", "--env", "HOME=/root", "--secret-env", "VM_TEST_SECRET=VM_TEST_SECRET", "--volume", "/project with spaces:/workspace", "--volume", "/profile:/root", "--tty", "--"}
+			const binding = "api=VM_TEST_API_KEY@api.example.com"
+			args := []string{"machine", "run", "--credential", binding, "--net", "--block-private", "--allow-private", "10.20.0.0/16", "--interactive", "--from", "/private/image.smolmachine", "--cpus", "3", "--mem", "4096", "--storage", "8", "--user", "root", "--workdir", "/workspace", "--env", "HOME=/root", "--secret-env", "VM_TEST_SECRET=VM_TEST_SECRET", "--volume", "/project with spaces:/workspace", "--volume", "/profile:/root", "--tty", "--"}
 			args = append(args, pass...)
 			var output bytes.Buffer
 			if got := Launch(binary, args, IO{Err: &output}); got != tc.want {
@@ -117,8 +123,11 @@ exit 0
 			}
 			for _, stage := range []string{"create", "start", "exec", "delete"} {
 				data, err := os.ReadFile(log + "." + stage)
-				if err != nil || bytes.Contains(data, []byte(secret)) {
+				if err != nil || bytes.Contains(data, []byte(secret)) || bytes.Contains(data, []byte(apiKey)) {
 					t.Fatal(stage, err, "secret value must not appear in argv")
+				}
+				if bytes.Contains(data, []byte("--credential\x00"+binding+"\x00")) != (stage == "create") {
+					t.Fatal(stage, "credential binding must appear only in create")
 				}
 				ref := []byte("--secret-env\x00VM_TEST_SECRET=VM_TEST_SECRET\x00")
 				if bytes.Contains(data, ref) != (stage == "exec") {
@@ -196,6 +205,25 @@ func TestLaunchRejectsPrivateExceptionsUnderMediation(t *testing.T) {
 	var output bytes.Buffer
 	if code := Launch("/must-not-run", args, IO{Err: &output, Mediation: &Mediation{Address: "127.0.0.1:12345", Token: strings.Repeat("ab", 32)}}); code != 1 || !strings.Contains(output.String(), "bypass mediated approvals") {
 		t.Fatal(code, output.String())
+	}
+}
+
+func TestLaunchRejectsCredentialConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		options []string
+		want    string
+	}{
+		{[]string{"--mediated-egress"}, "cannot be combined with mediated egress"},
+		{[]string{"--secret-env", "TOKEN=OTHER"}, "also forwarded"},
+		{[]string{"--secret-env", "OTHER=TOKEN"}, "also forwarded"},
+	} {
+		args := []string{"machine", "run", "--from", "/image.smolmachine", "--credential", "api=TOKEN@api.example.com"}
+		args = append(args, tc.options...)
+		args = append(args, "--", "agent")
+		var output bytes.Buffer
+		if code := Launch("/must-not-run", args, IO{Err: &output}); code != 1 || !strings.Contains(output.String(), tc.want) {
+			t.Fatal(tc.options, code, output.String())
+		}
 	}
 }
 

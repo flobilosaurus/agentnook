@@ -156,6 +156,12 @@ func TestRealVM(t *testing.T) {
 	t.Run("EnvironmentForwarding", func(t *testing.T) {
 		fixture.withWorkspace(t, "env").testPiEnvironmentForwarding(t)
 	})
+	t.Run("CredentialPlaceholder", func(t *testing.T) {
+		fixture.withWorkspace(t, "credential").testPiCredentialPlaceholder(t)
+	})
+	t.Run("CredentialSubstitution", func(t *testing.T) {
+		fixture.withWorkspace(t, "credential-https").testPiCredentialSubstitution(t)
+	})
 	t.Run("NetworkApproval", func(t *testing.T) {
 		fixture.withWorkspace(t, "network").testPiNetworkApproval(t)
 	})

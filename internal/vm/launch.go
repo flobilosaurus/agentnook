@@ -59,7 +59,8 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	create := []string{"machine", "create", "--name", name}
 	execute := []string{"machine", "exec", "--name", name}
 	source := ""
-	var envNames []string
+	var envNames, credentialSpecs []string
+	forwardedEnv := make(map[string]bool)
 	mediated := false
 	privateExceptions := false
 	split := -1
@@ -86,8 +87,11 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			return 1
 		}
 		value := args[i+1]
-		if arg == "--allow-private" {
+		switch arg {
+		case "--allow-private":
 			privateExceptions = true
+		case "--credential":
+			credentialSpecs = append(credentialSpecs, value)
 		}
 		i++
 		// Forward values only to the agent exec. Watch gets validated names, never values.
@@ -98,6 +102,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 				return 1
 			}
 			envNames = append(envNames, guest)
+			forwardedEnv[guest], forwardedEnv[host] = true, true
 			execute = append(execute, arg, value)
 			continue
 		}
@@ -113,6 +118,21 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	if source == "" || split < 0 || split+1 == len(args) {
 		fmt.Fprintln(streams.Err, "nook: missing artifact or agent command")
 		return 1
+	}
+	credentialNames, err := CredentialEnvNames(credentialSpecs)
+	if err != nil {
+		fmt.Fprintln(streams.Err, "nook:", err)
+		return 1
+	}
+	if mediated && len(credentialNames) > 0 {
+		fmt.Fprintln(streams.Err, "nook: credential bindings cannot be combined with mediated egress; refusing launch")
+		return 1
+	}
+	for _, name := range credentialNames {
+		if forwardedEnv[name] {
+			fmt.Fprintln(streams.Err, "nook: a bound credential is also forwarded via the environment; refusing launch")
+			return 1
+		}
 	}
 	start := []string{"machine", "start", "--name", name}
 	var startEnv []string
@@ -132,7 +152,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	if mediated {
 		networkMode = "ask"
 	}
-	envNames, err := config.NormalizeEnvNames(envNames)
+	envNames, err = config.NormalizeEnvNames(envNames)
 	if err != nil {
 		fmt.Fprintln(streams.Err, "nook: invalid environment forward")
 		return 1

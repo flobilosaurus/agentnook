@@ -28,6 +28,19 @@ Export the variables on the host before launching. If a variable is missing, lau
 
 **Forward only what you intend to share:** The agent and its child processes can read and pass on these values on every launch.
 
+## Bind API credentials without forwarding their values
+
+```sh
+# Export OPENAI_API_KEY on the host first.
+nook --network full --credential 'openai=OPENAI_API_KEY@api.openai.com'
+```
+
+Unlike `--env`, `--credential` gives the agent a placeholder. When the workload sends it in an HTTPS request header to a listed host, smolvm substitutes the real value on the host. The agent can still make authenticated requests with the key's permissions; use narrowly scoped keys and name only hosts you trust. Clients must trust smolvm's credential CA and support HTTP/1.1.
+
+Repeat `--credential` for multiple bindings. Bindings apply to this launch only; `--dry-run` shows the bindings, not the values. If a variable is already forwarded via `--env`, replace the forward list or use `--clear-env`. Credential bindings require `full` network mode (the default): `ask` is rejected, never silently changed. Explicit `--network full` saves that mode for the project and agent as usual. Host/LAN protection stays on by default.
+
+For multiple hosts or the optional `:body` and `:set-header=HEADER` modifiers, see [smolvm's credential documentation](https://github.com/smol-machines/smolvm/blob/v1.36.1/docs/credential-substitution.md).
+
 ## Images and tools
 
 `nook images build` uses [mise](https://mise.jdx.dev/) to install extra tools into the image.

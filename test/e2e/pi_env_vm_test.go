@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+func (f realVMFixture) testPiCredentialPlaceholder(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	cmd := f.command(ctx, "--agent", "pi", "--profile", "smoke", "--network", "full",
+		"--credential", "smoke=AGENTNOOK_E2E_CREDENTIAL@api.example.com", "--", "--offline", "--no-session")
+	cmd.Env = append(cmd.Env, "AGENTNOOK_E2E_CREDENTIAL=test-only-host-value")
+	pi := startTestTerminal(t, cmd)
+	pi.expect(t, 90*time.Second, `Pi can explain its own features`)
+	pi.send(t, `!test -s /run/smol/credentials/ca.pem && printf 'credential=<%s>\n' "$AGENTNOOK_E2E_CREDENTIAL"`+"\r")
+	pi.expect(t, 20*time.Second, `credential=<SMOL_PLACEHOLDER_SMOKE_[0-9A-Fa-f]+>`)
+	pi.send(t, "/quit\r")
+	pi.wait(t)
+}
+
+func (f realVMFixture) testPiCredentialSubstitution(t *testing.T) {
+	t.Helper()
+	probe := f.prepareCredentialProbe(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pi := startTestTerminal(t, probe.command(ctx, f, "pi", "--offline", "--no-session"))
+	pi.expect(t, 90*time.Second, `Pi can explain its own features`)
+	pi.send(t, "!"+probe.shellCommand()+"\r")
+	pi.expect(t, 50*time.Second, `credential-probe=<done>`)
+	pi.send(t, "/quit\r")
+	pi.wait(t)
+	probe.check(t, pi.text())
+}
+
 func (f realVMFixture) testPiEnvironmentForwarding(t *testing.T) {
 	testEnvironmentLaunches(t, func(t *testing.T, ctx context.Context, flags []string, want string) {
 		if len(flags) > 0 {

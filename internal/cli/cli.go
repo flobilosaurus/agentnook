@@ -27,6 +27,8 @@ import (
 
 var Version = "dev"
 
+var errCredentialNetwork = errors.New("--credential requires --network full; smolvm does not support it with --network ask")
+
 const usage = `Usage: nook [LAUNCH_OPTIONS] [-- AGENT_ARGS...]
        nook <command> [args...]
 
@@ -41,7 +43,8 @@ Commands:
 Everything after -- is passed unchanged to your agent.
 Example: nook -- --continue
 
-Use --env to forward host variables and --mount to share directories.
+Use --credential for host-held API keys, --env to forward variables,
+and --mount to share directories.
 Run nook --help-all for syntax and all launch options.
 Run nook <command> --help for command details.
 `
@@ -74,6 +77,9 @@ Network:
 
   Host/LAN stays blocked by default in both modes. full skips TCP approvals;
   ask needs the Approvals tab in a separate nook watch terminal.
+  --credential NAME=ENV_VAR@HOST[,HOST...][:body][:set-header=HEADER]
+                           Bind a host secret to HTTPS hosts (repeatable; full only;
+                           not saved). The agent gets a placeholder, not the value.
 
 VM resources:
   --cpus N                 Maximum vCPUs (default: 2)
@@ -89,6 +95,7 @@ Other options:
 Examples:
   nook --mount ../lib:/mnt/lib:ro
   nook --env MY_VAR -- --continue
+  nook --credential openai=OPENAI_API_KEY@api.openai.com
 
 Setup is saved for the exact folder; each agent keeps its own selection.
 Image defaults affect new selections, not already configured folders.
@@ -182,6 +189,8 @@ func (a App) Run(args []string) int {
 	fs.Func("env", "exported host variable name", func(s string) error { envNames = append(envNames, s); return nil })
 	clearEnv := fs.Bool("clear-env", false, "remove saved environment variable forwards")
 	network := fs.String("network", "", "TCP approval mode: ask or full")
+	var credentialSpecs []string
+	fs.Func("credential", "host HTTPS credential binding", func(s string) error { credentialSpecs = append(credentialSpecs, s); return nil })
 	var privateValues []string
 	fs.Func("allow-private", "private CIDR exception (full only)", func(s string) error { privateValues = append(privateValues, s); return nil })
 	clearPrivate := fs.Bool("clear-allow-private", false, "remove saved private CIDR exceptions")
@@ -234,7 +243,19 @@ func (a App) Run(args []string) int {
 	if *clearEnv && set["env"] {
 		return a.fail(2, errors.New("--env and --clear-env cannot be combined"))
 	}
-	envNames, err := checkedEnvNames(envNames)
+	credentialNames, err := vm.CredentialEnvNames(credentialSpecs)
+	if err != nil {
+		return a.fail(2, err)
+	}
+	if len(credentialNames) > 0 && *network == "ask" {
+		return a.fail(2, errCredentialNetwork)
+	}
+	for _, name := range credentialNames {
+		if os.Getenv(name) == "" {
+			return a.fail(2, fmt.Errorf("--credential: export a non-empty %s on the host", name))
+		}
+	}
+	envNames, err = checkedEnvNames(envNames)
 	if err != nil {
 		return a.fail(2, err)
 	}
@@ -310,7 +331,13 @@ func (a App) Run(args []string) int {
 	if !mapped {
 		selected.VM = cfg.DefaultOptions(agent)
 	}
-	savedEnv := selected.EnvNames
+	savedEnv, savedNetwork := selected.EnvNames, selected.Network
+	if set["network"] {
+		selected.Network = *network
+	}
+	if len(credentialNames) > 0 && selected.Network == "ask" {
+		return a.fail(2, errCredentialNetwork)
+	}
 	switch {
 	case set["env"]:
 		selected.EnvNames = envNames
@@ -320,6 +347,11 @@ func (a App) Run(args []string) int {
 		selected.EnvNames, err = checkedEnvNames(savedEnv)
 		if err != nil {
 			return a.fail(2, fmt.Errorf("saved environment: %w (export it or run nook --clear-env)", err))
+		}
+	}
+	for _, name := range credentialNames {
+		if slices.Contains(selected.EnvNames, name) {
+			return a.fail(2, fmt.Errorf("--credential: %s is also forwarded by --env; remove that forward or use --clear-env", name))
 		}
 	}
 	if set["mount"] {
@@ -336,9 +368,6 @@ func (a App) Run(args []string) int {
 	}
 	if err := p.ValidateMounts(selected.Mounts, a.Agents.ReservedPaths()...); err != nil {
 		return a.fail(2, err)
-	}
-	if set["network"] {
-		selected.Network = *network
 	}
 	if set["allow-private"] {
 		selected.AllowPrivate = privateCIDRs
@@ -480,6 +509,9 @@ func (a App) Run(args []string) int {
 	}
 	vmArgs := vm.Args(project, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, selected.Mounts...)
 	launchArgs := append([]string{"machine", "run"}, envForwardArgs(selected.EnvNames)...)
+	for _, spec := range credentialSpecs {
+		launchArgs = append(launchArgs, "--credential", spec)
+	}
 	if selected.Network == "ask" {
 		launchArgs = append(launchArgs, "--mediated-egress")
 	}
@@ -499,6 +531,9 @@ func (a App) Run(args []string) int {
 		w := current.Projects[project]
 		if !set["env"] && !*clearEnv && !slices.Equal(w.Agents[agent].EnvNames, savedEnv) {
 			return errors.New("saved environment forwards changed; retry launch")
+		}
+		if len(credentialNames) > 0 && !set["network"] && w.Agents[agent].Network != savedNetwork {
+			return errors.New("saved network mode changed; retry launch")
 		}
 		if err := p.ValidateMounts(selected.Mounts, a.Agents.ReservedPaths()...); err != nil {
 			return err
