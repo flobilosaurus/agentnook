@@ -16,11 +16,13 @@ curl -qfsS https://raw.githubusercontent.com/flobilosaurus/agentnook/main/instal
 
 Then run `nook` from your project directory.
 
-### Pi: Sign in with ChatGPT
+## Publish TCP ports on the host
 
-After `/login openai` → **Sign in with ChatGPT**, the browser may show a blank page at `http://127.0.0.1:1455/auth/callback`. Pi listens inside the VM, and `nook` does not forward that port to the host.
+```sh
+nook --port 8080:3000 --port 8443:443
+```
 
-Keep the Pi login prompt open. Copy the **full redirect URL** from the browser address bar and paste it into that same prompt. The authorization code alone is not enough. Do not share or log the URL. No port forwarding is needed.
+`--port HOST:GUEST` publishes a guest TCP port on the host loopback only, for this VM run. The guest service must listen on `0.0.0.0`, not only on guest loopback. Host ports must be 1024–65535; guest ports can be 1–65535. Bindings are not saved and do not change outbound network rules. Other processes on the host can reach the published port, so only publish services you intend to share.
 
 ## Forward environment variables
 
@@ -99,7 +101,7 @@ Open `nook watch` in a separate terminal. Watch covers all projects in the curre
 
 ### 1 VMs
 
-Running agent VMs, grouped by profile. Details show VM status and agent activity separately, along with launch limits, mounts, and the names of variables forwarded at launch, never their values. Press `Enter` to open the audit for the selected VM.
+Running agent VMs, grouped by profile. Details show VM status and agent activity separately, along with launch limits, mounts, and the names of variables forwarded at launch, never their values. **Port bindings**, below **Network mode**, lists configured host-to-guest mappings, not whether a guest service is listening. Press `Enter` to open the audit for the selected VM.
 
 ![Watch VMs tab: four sample VMs in two profiles, with the VM list on the left and details on the right](docs/screenshots/watch.png)
 

@@ -224,6 +224,22 @@ func (m *fleetModel) refreshDetails() {
 	add("Agent uptime", uptime)
 	add("Launch limits", fmt.Sprintf("%d vCPU · %d MiB RAM", vm.CPUs, vm.MemoryMiB))
 	add("Network mode", monitorKnown(vm.Network))
+	switch {
+	case vm.PortBindings == nil:
+		add("Port bindings", "unknown")
+	case len(vm.PortBindings) == 0:
+		add("Port bindings", "none")
+	default:
+		label := "Port bindings"
+		for _, binding := range vm.PortBindings {
+			host := "localhost"
+			if binding.Host < 1024 {
+				host = "host" // smolvm can bind privileged ports on wildcard and filter peers.
+			}
+			add(label, fmt.Sprintf("%s:%d → guest:%d (%s)", host, binding.Host, binding.Guest, strings.ToUpper(binding.Protocol)))
+			label = ""
+		}
+	}
 	env := "none"
 	if vm.EnvNames == nil {
 		env = "unknown"

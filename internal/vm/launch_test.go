@@ -86,7 +86,7 @@ exit 0
 			}
 			pass := []string{"pi", "--print", "spaces ; $(echo nope)", "--select"}
 			const binding = "api=VM_TEST_API_KEY@api.example.com"
-			args := []string{"machine", "run", "--credential", binding, "--net", "--block-private", "--allow-private", "10.20.0.0/16", "--interactive", "--from", "/private/image.smolmachine", "--cpus", "3", "--mem", "4096", "--storage", "8", "--user", "root", "--workdir", "/workspace", "--env", "HOME=/root", "--secret-env", "VM_TEST_SECRET=VM_TEST_SECRET", "--volume", "/project with spaces:/workspace", "--volume", "/profile:/root", "--tty", "--"}
+			args := []string{"machine", "run", "--credential", binding, "--port", "8080:3000", "--port", "1455:1455", "--net", "--block-private", "--allow-private", "10.20.0.0/16", "--interactive", "--from", "/private/image.smolmachine", "--cpus", "3", "--mem", "4096", "--storage", "8", "--user", "root", "--workdir", "/workspace", "--env", "HOME=/root", "--secret-env", "VM_TEST_SECRET=VM_TEST_SECRET", "--volume", "/project with spaces:/workspace", "--volume", "/profile:/root", "--tty", "--"}
 			args = append(args, pass...)
 			var output bytes.Buffer
 			if got := Launch(binary, args, IO{Err: &output}); got != tc.want {
@@ -128,6 +128,9 @@ exit 0
 				}
 				if bytes.Contains(data, []byte("--credential\x00"+binding+"\x00")) != (stage == "create") {
 					t.Fatal(stage, "credential binding must appear only in create")
+				}
+				if bytes.Contains(data, []byte("--port\x008080:3000\x00--port\x001455:1455\x00")) != (stage == "create") {
+					t.Fatal(stage, "port bindings must appear only in create")
 				}
 				ref := []byte("--secret-env\x00VM_TEST_SECRET=VM_TEST_SECRET\x00")
 				if bytes.Contains(data, ref) != (stage == "exec") {

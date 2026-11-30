@@ -35,8 +35,9 @@ type Instance struct {
 	Workspace                   Workspace
 	ImageName, BaseImage        string
 	Agent, AgentVersion         string
-	Network                     string   // Launch label; empty for older machines.
-	EnvNames                    []string // Launch label; nil if unknown, empty if none.
+	Network                     string        // Launch label; empty for older machines.
+	EnvNames                    []string      // Launch label; nil if unknown, empty if none.
+	PortBindings                []PortBinding // Configured mappings; nil if unknown, empty if none.
 	CPUs, MemoryMiB             int
 	PID                         *int
 	StorageGiB                  *int
@@ -44,6 +45,25 @@ type Instance struct {
 	Ephemeral                   bool
 	Mounts                      []config.Mount
 	Activity                    telemetry.Sample
+}
+
+type PortBinding struct {
+	Host     uint16 `json:"host"`
+	Guest    uint16 `json:"guest"`
+	Protocol string `json:"protocol"`
+}
+
+func parsePortBindings(data json.RawMessage) []PortBinding {
+	var bindings []PortBinding
+	if json.Unmarshal(data, &bindings) != nil || len(bindings) > 4096 {
+		return nil
+	}
+	for _, binding := range bindings {
+		if binding.Host == 0 || binding.Guest == 0 || (binding.Protocol != "tcp" && binding.Protocol != "udp") {
+			return nil
+		}
+	}
+	return bindings
 }
 
 func launchEnvNames(labels map[string]string) []string {
@@ -145,7 +165,8 @@ func (s *Source) Load(ctx context.Context) (Snapshot, error) {
 		}
 		result.Instances = append(result.Instances, Instance{
 			Name: machine.Name, State: machine.State, Profile: profile, Image: image, Agent: agent, Project: project, Network: network,
-			EnvNames: launchEnvNames(machine.Labels), CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, PID: machine.PID,
+			EnvNames: launchEnvNames(machine.Labels), PortBindings: parsePortBindings(machine.PortMappings),
+			CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, PID: machine.PID,
 			StorageGiB: machine.StorageGiB, CreatedAt: created, Ephemeral: machine.Ephemeral || machine.Labels["agentnook.ephemeral"] == "true", Mounts: shares,
 			Activity: s.activitySample(machine.Name, shares, usedReaders),
 		})
@@ -243,17 +264,18 @@ func (s *Source) activitySample(name string, mounts []config.Mount, used map[str
 }
 
 type machine struct {
-	Name       string            `json:"name"`
-	State      string            `json:"state"`
-	CPUs       int               `json:"cpus"`
-	MemoryMiB  int               `json:"memory_mib"`
-	PID        *int              `json:"pid"`
-	MountCount int               `json:"mounts"`
-	CreatedAt  int64             `json:"created_at"`
-	StorageGiB *int              `json:"storage_gb"`
-	Image      string            `json:"image"`
-	Ephemeral  bool              `json:"ephemeral"`
-	Labels     map[string]string `json:"labels"`
+	Name         string            `json:"name"`
+	State        string            `json:"state"`
+	CPUs         int               `json:"cpus"`
+	MemoryMiB    int               `json:"memory_mib"`
+	PID          *int              `json:"pid"`
+	MountCount   int               `json:"mounts"`
+	PortMappings json.RawMessage   `json:"port_mappings,omitempty"` // Optional; unsupported schema must not break discovery.
+	CreatedAt    int64             `json:"created_at"`
+	StorageGiB   *int              `json:"storage_gb"`
+	Image        string            `json:"image"`
+	Ephemeral    bool              `json:"ephemeral"`
+	Labels       map[string]string `json:"labels"`
 }
 
 func parseMachines(data []byte) ([]machine, error) {

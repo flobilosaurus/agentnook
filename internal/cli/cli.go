@@ -44,7 +44,7 @@ Everything after -- is passed unchanged to your agent.
 Example: nook -- --continue
 
 Use --credential for host-held API keys, --env to forward variables,
-and --mount to share directories.
+--mount to share directories, and --port to publish a VM TCP port.
 Run nook --help-all for syntax and all launch options.
 Run nook <command> --help for command details.
 `
@@ -74,9 +74,11 @@ Network:
   --network ask|full       TCP approval mode (default: full)
   --allow-private CIDR     Replace saved private-network exceptions (repeatable; full only)
   --clear-allow-private    Clear saved private-network exceptions
+  --port HOST:GUEST        Publish a guest TCP port on host loopback (repeatable;
+                           not saved; host port 1024–65535, guest port 1–65535)
 
-  Host/LAN stays blocked by default in both modes. full skips TCP approvals;
-  ask needs the Approvals tab in a separate nook watch terminal.
+  Outbound access to Host/LAN stays blocked by default in both modes. full skips
+  TCP approvals; ask needs the Approvals tab in a separate nook watch terminal.
   --credential NAME=ENV_VAR@HOST[,HOST...][:body][:set-header=HEADER]
                            Bind a host secret to HTTPS hosts (repeatable; full only;
                            not saved). The agent gets a placeholder, not the value.
@@ -95,6 +97,7 @@ Other options:
 Examples:
   nook --mount ../lib:/mnt/lib:ro
   nook --env MY_VAR -- --continue
+  nook --port 8080:3000
   nook --credential openai=OPENAI_API_KEY@api.openai.com
 
 Setup is saved for the exact folder; each agent keeps its own selection.
@@ -189,6 +192,8 @@ func (a App) Run(args []string) int {
 	fs.Func("env", "exported host variable name", func(s string) error { envNames = append(envNames, s); return nil })
 	clearEnv := fs.Bool("clear-env", false, "remove saved environment variable forwards")
 	network := fs.String("network", "", "TCP approval mode: ask or full")
+	var portValues []string
+	fs.Func("port", "publish TCP HOST:GUEST on host loopback for this run", func(s string) error { portValues = append(portValues, s); return nil })
 	var credentialSpecs []string
 	fs.Func("credential", "host HTTPS credential binding", func(s string) error { credentialSpecs = append(credentialSpecs, s); return nil })
 	var privateValues []string
@@ -242,6 +247,10 @@ func (a App) Run(args []string) int {
 	}
 	if *clearEnv && set["env"] {
 		return a.fail(2, errors.New("--env and --clear-env cannot be combined"))
+	}
+	ports, err := vm.TCPPortBindings(portValues)
+	if err != nil {
+		return a.fail(2, err)
 	}
 	credentialNames, err := vm.CredentialEnvNames(credentialSpecs)
 	if err != nil {
@@ -509,6 +518,9 @@ func (a App) Run(args []string) int {
 	}
 	vmArgs := vm.Args(project, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, selected.Mounts...)
 	launchArgs := append([]string{"machine", "run"}, envForwardArgs(selected.EnvNames)...)
+	for _, port := range ports {
+		launchArgs = append(launchArgs, "--port", port)
+	}
 	for _, spec := range credentialSpecs {
 		launchArgs = append(launchArgs, "--credential", spec)
 	}
@@ -569,6 +581,10 @@ func (a App) Run(args []string) int {
 	}
 	fmt.Fprintf(a.Err, "nook: %s\nAgent: %s\nProfile: %s\n%s\n", project, agent, selected.Profile, images.Summary(selected.VM, cfg.Images, a.Agents))
 	fmt.Fprintln(a.Err, "Host/LAN: blocked (including host loopback, private networks and cloud metadata)")
+	for _, port := range ports {
+		host, guest, _ := strings.Cut(port, ":")
+		fmt.Fprintf(a.Err, "Inbound TCP: host loopback port %s -> guest port %s\n", host, guest)
+	}
 	for _, cidr := range selected.AllowPrivate {
 		fmt.Fprintf(a.Err, "Private-network exception: %s (all ports and transports; cloud metadata stays blocked)\n", cidr)
 	}

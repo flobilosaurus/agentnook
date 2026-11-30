@@ -162,6 +162,13 @@ func TestRealVM(t *testing.T) {
 	t.Run("CredentialSubstitution", func(t *testing.T) {
 		fixture.withWorkspace(t, "credential-https").testPiCredentialSubstitution(t)
 	})
+	t.Run("PortBinding", func(t *testing.T) {
+		for _, mode := range []string{"full", "ask"} {
+			t.Run(mode, func(t *testing.T) {
+				fixture.withWorkspace(t, "ports-"+mode).testPiPortBinding(t, mode)
+			})
+		}
+	})
 	t.Run("NetworkApproval", func(t *testing.T) {
 		fixture.withWorkspace(t, "network").testPiNetworkApproval(t)
 	})

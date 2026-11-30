@@ -55,6 +55,25 @@ func TestParseMachines(t *testing.T) {
 	}
 }
 
+func TestParsePortBindings(t *testing.T) {
+	valid := parsePortBindings(json.RawMessage(`[{"host":8080,"guest":3000,"protocol":"tcp"},{"host":53,"guest":53,"protocol":"udp"}]`))
+	if len(valid) != 2 || valid[0] != (PortBinding{Host: 8080, Guest: 3000, Protocol: "tcp"}) ||
+		valid[1] != (PortBinding{Host: 53, Guest: 53, Protocol: "udp"}) {
+		t.Fatal(valid)
+	}
+	if empty := parsePortBindings(json.RawMessage(`[]`)); empty == nil || len(empty) != 0 {
+		t.Fatal("explicit empty list must be known")
+	}
+	for _, input := range []string{
+		"", "null", "{}", "[null]", `[{"host":65536,"guest":80,"protocol":"tcp"}]`,
+		`[{"host":8080,"guest":0,"protocol":"tcp"}]`, `[{"host":8080,"guest":80,"protocol":"icmp"}]`,
+	} {
+		if got := parsePortBindings(json.RawMessage(input)); got != nil {
+			t.Errorf("unexpected port bindings for %q: %+v", input, got)
+		}
+	}
+}
+
 func TestVerboseMounts(t *testing.T) {
 	data := `NAME       STATE          CPUS MEMORY MOUNTS
 run-1      running (eph)     2  2048 MiB  3
@@ -165,11 +184,14 @@ func TestSourceAllWorkspacesHomeAndCatalogMetadata(t *testing.T) {
 		case "run-1":
 			machines[len(machines)-1].Labels["agentnook.network"] = "ask"
 			machines[len(machines)-1].Labels["agentnook.env"] = "API_TOKEN,DEBUG"
+			machines[len(machines)-1].PortMappings = json.RawMessage(`[{"host":1455,"guest":1455,"protocol":"tcp"}]`)
 		case "run-2":
 			machines[len(machines)-1].Labels["agentnook.network"] = "invalid"
 			machines[len(machines)-1].Labels["agentnook.env"] = "API_TOKEN=secret"
+			machines[len(machines)-1].PortMappings = json.RawMessage(`{"unsupported":"schema"}`)
 		case "child":
 			machines[len(machines)-1].Labels["agentnook.env"] = ""
+			machines[len(machines)-1].PortMappings = json.RawMessage(`[]`)
 			project += "/child"
 		case "parent":
 			project = filepath.Dir(project)
@@ -199,6 +221,9 @@ func TestSourceAllWorkspacesHomeAndCatalogMetadata(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	item := got.Instances[2] // child, parent, run-1, run-2; other data homes excluded.
+	if empty, legacy, invalid := got.Instances[0].PortBindings, got.Instances[1].PortBindings, got.Instances[3].PortBindings; empty == nil || len(empty) != 0 || legacy != nil || invalid != nil || len(item.PortBindings) != 1 || item.PortBindings[0] != (PortBinding{Host: 1455, Guest: 1455, Protocol: "tcp"}) {
+		t.Fatal("wrong observed port bindings")
+	}
 	if empty, legacy, invalid := got.Instances[0].EnvNames, got.Instances[1].EnvNames, got.Instances[3].EnvNames; empty == nil || len(empty) != 0 || legacy != nil || invalid != nil || strings.Join(item.EnvNames, ",") != "API_TOKEN,DEBUG" {
 		t.Fatal("wrong launch environment metadata")
 	}
