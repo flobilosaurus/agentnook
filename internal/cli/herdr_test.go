@@ -89,6 +89,33 @@ func TestHerdrLaunchReportsAndCleansUpOnVMFailure(t *testing.T) {
 	}
 }
 
+func TestHerdrProjectTitleKeepsWorkspaceMount(t *testing.T) {
+	f := setup(t)
+	herdrEnv(t)
+	t.Setenv("HERDR_ENV", "")
+	t.Setenv("HC_TERMINAL_ID", "t7")
+	const guestTitle = "\x1b]0;π - workspace\a"
+	f.app.Runner = func(_ string, args []string, streams vm.IO) int {
+		if !strings.Contains(strings.Join(args, " "), "--workdir /workspace") ||
+			!strings.Contains(strings.Join(args, " "), f.project+":/workspace") {
+			t.Fatal("workdir or project mount changed", args)
+		}
+		if _, err := fmt.Fprint(streams.Out, guestTitle); err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	}
+	f.run(t, 0, "--profile", "work")
+	if got, want := f.out.String(), "\x1b]0;π - "+filepath.Base(f.project)+"\a"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	t.Setenv("AGENTNOOK_HERDR", "0")
+	f.run(t, 0, "--profile", "work")
+	if got := f.out.String(); got != guestTitle {
+		t.Fatalf("opt-out: got %q, want %q", got, guestTitle)
+	}
+}
+
 func TestHerdrUnavailableStillLaunchesPi(t *testing.T) {
 	f := setup(t)
 	herdrEnv(t)

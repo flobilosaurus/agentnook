@@ -16,6 +16,12 @@ curl -qfsS https://raw.githubusercontent.com/flobilosaurus/agentnook/main/instal
 
 Then run `nook` from your project directory.
 
+### Pi: Sign in with ChatGPT
+
+After `/login openai` → **Sign in with ChatGPT**, the browser may show a blank page at `http://127.0.0.1:1455/auth/callback`. Pi listens inside the VM, and `nook` does not forward that port to the host.
+
+Keep the Pi login prompt open. Copy the **full redirect URL** from the browser address bar and paste it into that same prompt. The authorization code alone is not enough. Do not share or log the URL. No port forwarding is needed.
+
 ## Forward environment variables
 
 ```sh
@@ -119,8 +125,8 @@ Managed images, installed tools, and saved project assignments. Assignment detai
 
 ## Herdr
 
-When you run `nook` interactively in [Herdr TUI or Herdr Desktop](https://herdr.dev/), it reports the status of Pi, OpenCode v2, or Claude Code to that terminal: `idle`, `working`, or `blocked`. TUI uses the pane API; Desktop uses OSC 7501 on the host terminal and does not require the `herdr` CLI. Status is cleared when `nook` exits. Set `AGENTNOOK_HERDR=0` to disable forwarding to either backend.
+When you run `nook` interactively in [Herdr TUI or Herdr Desktop](https://herdr.dev/), it reports the status of Pi, OpenCode v2, or Claude Code to that terminal: `idle`, `working`, or `blocked`. TUI uses the pane API; Desktop uses OSC 7501 on the host terminal and does not require the `herdr` CLI. Status is cleared when `nook` exits. Terminal titles use the host folder name instead of the guest workspace name when possible; the VM still works in `/workspace`. Set `AGENTNOOK_HERDR=0` to disable status forwarding and title translation.
 
 Herdr can notify you when a background terminal needs attention or finishes work.
 
-Run `mise run test:herdr` with `smolvm`, `herdr` (0.9.5), and `herdr-core` (0.1.22) on `PATH`. This opt-in test builds real agent images and checks startup status and cleanup for all three agents, plus `idle → working → blocked → idle` for Pi. It uses isolated servers without provider credentials and checks backend state, not GUI rendering or notifications.
+Run `mise run test:herdr` with `smolvm`, `herdr` (0.9.5), and `herdr-core` (0.1.22) on `PATH`. This opt-in test builds real agent images and checks startup status, workspace title translation, and cleanup for all three agents, plus `idle → working → blocked → idle` for Pi. Pi emits its own workspace title; OpenCode and Claude Code use test probes because their default titles do not reliably include the workspace. It uses isolated servers without provider credentials and checks backend state, not GUI rendering or notifications.

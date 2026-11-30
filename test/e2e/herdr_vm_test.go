@@ -47,6 +47,10 @@ func TestRealHerdrVM(t *testing.T) {
 				t.Run(backend, func(t *testing.T) {
 					f := fixture.withWorkspace(t, backend)
 					args := []string{"--agent", agent.name, "--profile", "smoke"}
+					if agent.name != "pi" {
+						f = f.withHerdrTitleProbe(t, agent.name)
+						args = append(args, "--env", "PATH")
+					}
 					switch agent.name {
 					case "pi":
 						writeHerdrFixture(t, filepath.Join(f.workspace, "probe.ts"), piHerdrProbe)
@@ -58,6 +62,10 @@ func TestRealHerdrVM(t *testing.T) {
 					}
 					s := startHerdrSession(t, f, backend, args)
 					s.expectStatus(t, agent.name, "idle")
+					if agent.name != "pi" {
+						writeHerdrFixture(t, filepath.Join(f.workspace, "title-probe-go"), "")
+					}
+					s.expectProjectTitle(t, agent.name)
 					if agent.name == "pi" {
 						for _, state := range []string{"working", "blocked", "idle"} {
 							s.send(t, "/nook-probe-"+state)
@@ -87,6 +95,35 @@ const piHerdrProbe = `export default function (pi) {
     });
   }
 }`
+
+// OpenCode and Claude don't put their working directory in the startup title.
+// Run the real agent with a test-only guest shim that emits a deterministic
+// title on the same terminal after startup. Pi needs no shim.
+func (f realVMFixture) withHerdrTitleProbe(t *testing.T, agent string) realVMFixture {
+	t.Helper()
+	bin := filepath.Join(f.workspace, "title-probe-bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeHerdrFixture(t, filepath.Join(bin, agent), `#!/bin/sh
+set -eu
+agent_pid=$$
+(
+    while kill -0 "$agent_pid" 2>/dev/null; do
+        if [ -f /workspace/title-probe-go ]; then
+            test "$PWD" = /workspace
+            printf '\033]2;nook-title-probe - %s\007' "${PWD##*/}"
+            exit 0
+        fi
+        sleep 0.1
+    done
+) &
+export PATH=${PATH#*:}
+exec "${0##*/}" "$@"
+`)
+	f.env = append(slices.Clone(f.env), "PATH=/workspace/title-probe-bin:"+os.Getenv("PATH")+":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	return f
+}
 
 func writeHerdrFixture(t *testing.T, path, content string) {
 	t.Helper()
@@ -303,6 +340,33 @@ func (s herdrSession) expectStatus(t *testing.T, agent, want string) {
 			return pane.Agent == "" && pane.State == "unknown" && run == "" && session == "", fmt.Sprintf("%+v", pane)
 		}
 		return pane.Agent == agent && pane.State == want && run != "" && session != "", fmt.Sprintf("%+v", pane)
+	})
+}
+
+func (s herdrSession) expectProjectTitle(t *testing.T, agent string) {
+	t.Helper()
+	want := " - " + filepath.Base(s.workspace)
+	s.await(t, "Herdr terminal title ending in "+want, 10*time.Second, func() (bool, string) {
+		var title string
+		if s.desktop {
+			var info struct{ Title string }
+			s.decode(t, &info, "get", s.id, "--json")
+			title = info.Title
+		} else {
+			var info struct {
+				Result struct {
+					Pane struct {
+						TerminalTitle string `json:"terminal_title"`
+					}
+				}
+			}
+			s.decode(t, &info, "pane", "get", s.id)
+			title = info.Result.Pane.TerminalTitle
+		}
+		if agent == "pi" {
+			return strings.HasSuffix(title, want), title
+		}
+		return title == "nook-title-probe"+want, title
 	})
 }
 

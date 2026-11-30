@@ -582,6 +582,7 @@ func (a App) Run(args []string) int {
 	if len(selected.EnvNames) > 0 {
 		fmt.Fprintf(a.Err, "Forwarded environment: %s\n", strings.Join(selected.EnvNames, ", "))
 	}
+	out := a.Out
 	launch, err := telemetry.Prepare(adapter, a.Interactive(), pass)
 	if err != nil {
 		fmt.Fprintln(a.Err, "nook: activity reporting unavailable; starting agent without telemetry.")
@@ -593,11 +594,15 @@ func (a App) Run(args []string) int {
 			fmt.Fprintln(a.Err, "nook: Herdr reporting unavailable; telemetry remains enabled.")
 		} else if bridge != nil {
 			defer bridge.Close()
+			if titles := herdr.ProjectTitles(out, project); titles != nil {
+				out = titles
+				defer titles.Flush()
+			}
 			bridge.Start()
 		}
 	}
 	vmArgs = images.WithTools(vmArgs, managedImage)
-	streams := vm.IO{In: a.In, Out: a.Out, Err: a.Err}
+	streams := vm.IO{In: a.In, Out: out, Err: a.Err}
 	historyInfo := egress.Info{Project: project, Profile: selected.Profile, Agent: agent}
 	if selected.Network == "ask" {
 		broker, err := egress.Start(p.Root, egress.Info{Project: project, Profile: selected.Profile, Agent: agent})
