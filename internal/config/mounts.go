@@ -18,7 +18,7 @@ type Mount struct {
 // ValidateMounts checks persisted syntax without accessing the filesystem: a
 // missing source in another project must not prevent loading the whole config.
 func ValidateMounts(mounts []Mount, reservedPaths ...string) error {
-	reservedPaths = append([]string{"/root", "/run/agentnook-telemetry", "/var/run/agentnook-telemetry", "/run/agentnook-herdr", "/var/run/agentnook-herdr", "/proc", "/sys", "/dev"}, reservedPaths...)
+	reservedPaths = append([]string{"/root", "/run/agentnook-telemetry", "/var/run/agentnook-telemetry", "/run/agentnook-herdr", "/var/run/agentnook-herdr", "/run/agentnook-spawn", "/run/agentnook-spawn.sock", "/proc", "/sys", "/dev"}, reservedPaths...)
 	for i, mount := range mounts {
 		if !filepath.IsAbs(mount.Host) || filepath.Clean(mount.Host) != mount.Host || invalidMountPath(mount.Host) {
 			return fmt.Errorf("mount host %q must be a clean absolute path without colons or control characters", mount.Host)

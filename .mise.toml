@@ -40,6 +40,10 @@ run = "AGENTNOOK_VM_SMOKE=1 go test -count=1 -run '^TestReal(VM|MiseVM|OpenCodeV
 description = "Test real agent VMs against isolated Herdr TUI and Desktop backends"
 run = "AGENTNOOK_HERDR_SMOKE=1 go test -count=1 -run '^TestRealHerdrVM$' -timeout 25m -v ./test/e2e/..."
 
+[tasks."test:herdr-spawn"]
+description = "Test worktree spawn from a real VM in an isolated Herdr TUI session"
+run = "AGENTNOOK_HERDR_SPAWN_SMOKE=1 go test -count=1 -run '^TestRealHerdrSpawn$' -timeout 15m -v ./test/e2e/..."
+
 [tasks.vet]
 run = "go vet ./..."
 

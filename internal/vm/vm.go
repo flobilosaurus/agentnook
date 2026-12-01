@@ -15,11 +15,18 @@ import (
 	"github.com/flobilosaurus/agentnook/internal/config"
 )
 
-// Args uses a guest-only workspace disk when project is empty.
-func Args(project, agentDir string, options config.Options, adapter agents.Agent, tty bool, pass []string, mounts ...config.Mount) []string {
+type Workspace struct {
+	Host     string // Empty uses a guest-only workspace disk.
+	ReadOnly bool
+}
+
+func Args(project Workspace, agentDir string, options config.Options, adapter agents.Agent, tty bool, pass []string, mounts ...config.Mount) []string {
 	workspace := "/workspace"
-	if project != "" {
-		workspace = project + ":" + workspace
+	if project.Host != "" {
+		workspace = project.Host + ":" + workspace
+		if project.ReadOnly {
+			workspace += ":ro"
+		}
 	}
 	args := []string{
 		"machine", "run", "--net", "--block-private", "--interactive",

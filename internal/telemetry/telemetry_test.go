@@ -114,7 +114,7 @@ func TestLaunchIsolationAndCleanup(t *testing.T) {
 
 func TestLaunchesKeepInitCacheInputsStable(t *testing.T) {
 	first, second := prepare(t), prepare(t)
-	base := vm.Args("/project", "/profile/.pi", config.Defaults(), testAgent(t, "pi"), true, []string{"--continue"})
+	base := vm.Args(vm.Workspace{Host: "/project"}, "/profile/.pi", config.Defaults(), testAgent(t, "pi"), true, []string{"--continue"})
 	// smolvm 1.33 hashes image, resolved image digest, init steps and all VM
 	// --env values. Mounts and workload argv are not part of its init key.
 	cacheInputs := func(args []string) []string {

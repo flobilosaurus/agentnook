@@ -12,6 +12,8 @@ import (
 
 const GuestHome = "/root"
 const TelemetryDir = "/run/agentnook-telemetry"
+const SpawnDir = "/run/agentnook-spawn"
+const SpawnToolDir = SpawnDir + "/tool"
 
 type Spec struct{ Name, Label, Package string }
 
@@ -23,7 +25,9 @@ type Agent interface {
 	InstallScript() string
 	Environment() []string
 	Command([]string) []string
+	PromptArgs(string) []string // Initial task for an interactive session, never agent options.
 	Telemetry(tty bool, pass []string) *TelemetryPlan
+	SpawnTool(version string, tty bool, pass []string) *SpawnToolPlan
 	ReservedPaths() []string
 }
 
@@ -37,6 +41,14 @@ type TelemetryPlan struct {
 	Directories []string
 	Mounts      []TelemetryMount
 	Command     []string // Workload prefix; launcher appends original agent arguments unchanged.
+}
+
+// SpawnToolPlan describes optional native tooling on a read-only share inside
+// the guest. The broker and its executable are shared by all adapters.
+type SpawnToolPlan struct {
+	Files     map[string][]byte // Relative to SpawnToolDir.
+	PluginDir string            // Additional guest mount for auto-discovery, if needed.
+	Args      []string          // Prepended to the user's agent arguments.
 }
 
 // Catalog is an injected collection, not a global registry or service locator.
@@ -94,6 +106,10 @@ func ValidateVersion(version string) error {
 	return nil
 }
 func Command(binary string, pass []string) []string { return append([]string{binary}, pass...) }
+
+// TaskPrompt prevents a guest task from being parsed as a CLI option, subcommand,
+// slash command or file reference even if it starts with one.
+func TaskPrompt(task string) string { return "Task from the parent agent:\n\n" + task }
 
 // Interactive shares only flag scanning mechanics. Each adapter supplies its own policy.
 func Interactive(tty bool, pass, flags, commands []string) bool {

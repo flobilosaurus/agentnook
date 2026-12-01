@@ -29,7 +29,7 @@ func TestAgentArgs(t *testing.T) {
 			o.Agent = agent
 			o.Image = "/images/" + agent + ".smolmachine"
 			pass := []string{"--continue", "spaces ; $(echo nope)"}
-			got := Args("/repo with spaces", "/data/profiles/work/"+agent, o, testAgent(t, agent), tty, pass)
+			got := Args(Workspace{Host: "/repo with spaces"}, "/data/profiles/work/"+agent, o, testAgent(t, agent), tty, pass)
 			tail := append([]string{"--", agent}, pass...)
 			if !reflect.DeepEqual(got[len(got)-len(tail):], tail) {
 				t.Fatal(got)

@@ -67,6 +67,8 @@ Directory shares and environment:
   --no-workspace           Save guest-only workspace mode; skip saved extra shares
   --clone                  Save isolated Git checkout mode (committed HEAD only)
   --workspace              Restore the writable project mount and saved extra shares
+  --allow-spawn            Let this run start one interactive child in Herdr
+                           (read-only project mount unless using --clone)
   --mount HOST:GUEST[:ro]   Share a directory; add :ro for read-only access
   --clear-mounts           Clear saved extra directory shares
   --env NAME               Forward a variable exported on the host (name only)
@@ -198,6 +200,7 @@ func (a App) Run(args []string) int {
 	noWorkspace := fs.Bool("no-workspace", false, "save guest-only workspace mode")
 	cloneWorkspace := fs.Bool("clone", false, "save isolated Git checkout mode")
 	directWorkspace := fs.Bool("workspace", false, "save direct workspace mode")
+	allowSpawn := fs.Bool("allow-spawn", false, "allow one interactive child in Herdr for this run")
 	var mountValues []string
 	fs.Func("mount", "extra HOST:GUEST[:ro]", func(s string) error { mountValues = append(mountValues, s); return nil })
 	clearMounts := fs.Bool("clear-mounts", false, "remove saved mounts")
@@ -381,6 +384,9 @@ func (a App) Run(args []string) int {
 	} else if err := p.ValidateProject(project); err != nil {
 		return a.fail(1, err)
 	}
+	if *allowSpawn && selected.NoWorkspace {
+		return a.fail(2, errors.New("--allow-spawn requires --workspace or --clone"))
+	}
 	if selected.CloneWorkspace {
 		if err := vm.CheckClone(project); err != nil {
 			return a.fail(2, err)
@@ -427,6 +433,9 @@ func (a App) Run(args []string) int {
 	validateMounts := func() error { return p.ValidateMounts(mounts, a.Agents.ReservedPaths()...) }
 	if err := validateMounts(); err != nil {
 		return a.fail(2, err)
+	}
+	if *allowSpawn && slices.ContainsFunc(mounts, func(m config.Mount) bool { return !m.ReadOnly }) {
+		return a.fail(2, errors.New("--allow-spawn cannot expose writable extra mounts; use :ro or --clear-mounts"))
 	}
 	if set["allow-private"] {
 		selected.AllowPrivate = privateCIDRs
@@ -574,7 +583,14 @@ func (a App) Run(args []string) int {
 			return a.fail(2, err)
 		}
 	}
-	vmArgs := vm.Args(projectMount, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, mounts...)
+	var spawnTool *agents.SpawnToolPlan
+	if *allowSpawn && !*dryRun {
+		spawnTool = adapter.SpawnTool(selected.VM.AgentVersion, a.Interactive(), pass)
+		if spawnTool != nil {
+			pass = append(slices.Clone(spawnTool.Args), pass...)
+		}
+	}
+	vmArgs := vm.Args(vm.Workspace{Host: projectMount, ReadOnly: *allowSpawn}, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, mounts...)
 	launchArgs := append([]string{"machine", "run"}, envForwardArgs(selected.EnvNames)...)
 	switch {
 	case selected.CloneWorkspace:
@@ -607,6 +623,15 @@ func (a App) Run(args []string) int {
 		}
 		fmt.Fprintln(a.Out, string(data))
 		return 0
+	}
+	var spawnArgs func([]string) []string
+	if *allowSpawn {
+		broker, err := prepareSpawn(p, project, binary, adapter, managedImage.Name, selected, spawnTool)
+		if err != nil {
+			return a.fail(1, fmt.Errorf("spawn: %w", err))
+		}
+		defer broker.Close()
+		spawnArgs = broker.Args
 	}
 	err = config.Update(p.ConfigFile(), func(current *config.Config) error {
 		w := current.Projects[project]
@@ -672,6 +697,11 @@ func (a App) Run(args []string) int {
 		fmt.Fprintln(a.Err, "Workspace: isolated Git checkout of HEAD at /workspace; push commits before exiting")
 	case selected.NoWorkspace:
 		fmt.Fprintln(a.Err, "Workspace: guest-only /workspace; project and extra directories are not mounted")
+	case *allowSpawn:
+		fmt.Fprintln(a.Err, "Workspace: read-only host checkout with Herdr spawn enabled")
+	}
+	if *allowSpawn {
+		fmt.Fprintln(a.Err, "Spawn: nook-spawn NEW_BRANCH [TASK] can request one interactive child in Herdr.")
 	}
 	for _, mount := range mounts {
 		mode := "read-write"
@@ -703,6 +733,9 @@ func (a App) Run(args []string) int {
 		}
 	}
 	vmArgs = images.WithTools(vmArgs, managedImage)
+	if spawnArgs != nil {
+		vmArgs = spawnArgs(vmArgs)
+	}
 	streams := vm.IO{In: a.In, Out: out, Err: a.Err}
 	historyInfo := egress.Info{Project: project, Profile: selected.Profile, Agent: agent}
 	if selected.Network == "ask" {

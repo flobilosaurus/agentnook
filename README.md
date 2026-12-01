@@ -204,4 +204,24 @@ When you run `nook` interactively in [Herdr TUI or Herdr Desktop](https://herdr.
 
 Herdr can notify you when a background terminal needs attention or finishes work.
 
-Run `mise run test:herdr` with `smolvm`, `herdr` (0.9.5), and `herdr-core` (0.1.22) on `PATH`. This opt-in test builds real agent images and checks startup status, workspace title translation, and cleanup for all three agents, plus `idle → working → blocked → idle` for Pi. Pi emits its own workspace title; OpenCode and Claude Code use test probes because their default titles do not reliably include the workspace. It uses isolated servers without provider credentials and checks backend state, not GUI rendering or notifications.
+### Let an agent start one child in a worktree
+
+From the Git checkout in a **local Herdr Desktop or Herdr TUI terminal**, start:
+
+```sh
+nook --workspace --allow-spawn
+# Or keep a writable, isolated copy of HEAD in the parent VM:
+nook --clone --allow-spawn
+```
+
+In the parent VM the agent can call the native `nook_spawn` tool with a new `branch` and optional `task`. It is loaded for interactive Pi, OpenCode v2, and Claude Code ≥ 2.1.287 runs with `--allow-spawn`, without an MCP server. Claude Code lists it as `mcp__agentnook-spawn__nook_spawn`. If native extensions or mods are unavailable, the agent can use the shell command instead:
+
+```sh
+nook-spawn feat/my-task 'Implement the parser and add tests'
+```
+
+This requests a new branch at the parent's committed host `HEAD` at launch. Uncommitted parent changes and commits made only inside the VM are not included. Herdr TUI creates the worktree and workspace with `herdr worktree create`. Herdr Desktop uses `herdr-core` to create the worktree and opens it with `herdr-app`. Both use their configured worktree directory (default `~/.herdr/worktrees/`) and start an interactive `nook` without stealing focus. There is no headless fallback. The branch and host worktree are kept when the VM exits or if the terminal launch fails.
+
+`--allow-spawn` is for this run only. It allows one request for a child; the child cannot spawn again. With a direct workspace, the parent's project mount becomes read-only, and writable extra shares are rejected. Only use this with a trusted host Git checkout: Herdr TUI uses host Git and can run configured checkout hooks. The VM gets a dedicated spawn socket, not Herdr's socket or a host shell.
+
+The child uses the same agent, image, profile, resource limits, network mode, and outbound host allowlist. It does not get the parent's extra mounts, forwarded environment variables, credential bindings, or private network exceptions. Its worktree is writable, but the shared Git metadata is not mounted: edit in the VM, commit from the host.

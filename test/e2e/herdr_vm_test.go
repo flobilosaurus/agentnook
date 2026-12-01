@@ -142,8 +142,8 @@ func startHerdrSession(t *testing.T, f realVMFixture, backend string, args []str
 	t.Helper()
 	// Use a short, unique runtime path (macOS Unix sockets are limited to 103
 	// bytes). Never connect to the Herdr instance that launched the test.
-	runtime := filepath.Join(filepath.Dir(f.workspace), backend+"-runtime")
-	if err := os.Mkdir(runtime, 0o700); err != nil {
+	runtime, err := os.MkdirTemp(filepath.Dir(f.workspace), backend+"-")
+	if err != nil {
 		t.Fatal(err)
 	}
 	env := slices.DeleteFunc(slices.Clone(f.env), func(entry string) bool {
@@ -169,7 +169,7 @@ func startHerdrSession(t *testing.T, f realVMFixture, backend string, args []str
 		s.id = started.Address
 	} else {
 		config := filepath.Join(runtime, "config.toml")
-		writeHerdrFixture(t, config, "onboarding = false\n[terminal]\ndefault_shell = \"/bin/sh\"\nshell_mode = \"non_login\"\n")
+		writeHerdrFixture(t, config, "onboarding = false\n[terminal]\ndefault_shell = \"/bin/sh\"\nshell_mode = \"non_login\"\n[worktrees]\ndirectory = "+strconv.Quote(filepath.Join(runtime, "worktrees"))+"\n")
 		s.binary, s.prefix, s.env = "herdr", []string{"--session", "nook-e2e"}, append(env, "HERDR_CONFIG_PATH="+config)
 		log, err := os.Create(filepath.Join(runtime, "server.log"))
 		if err != nil {

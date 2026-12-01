@@ -14,7 +14,7 @@ func TestArgsIncludeReadWriteAndReadOnlyExtraMountsBeforeCommand(t *testing.T) {
 		{Host: "/host/docs", Guest: "/workspace/docs", ReadOnly: true},
 	}
 	pass := []string{"--print", "--mount", "not-a-launcher-mount"}
-	args := Args("/project", "/profile/.pi", config.Defaults(), testAgent(t, "pi"), false, pass, mounts...)
+	args := Args(Workspace{Host: "/project"}, "/profile/.pi", config.Defaults(), testAgent(t, "pi"), false, pass, mounts...)
 	var volumes []string
 	for i := 0; i < len(args) && args[i] != "--"; i++ {
 		if args[i] == "--volume" {

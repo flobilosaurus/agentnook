@@ -24,12 +24,14 @@ func (a customAdapter) InstallScript() string {
 	spec.Name = "custom-binary"
 	return agents.InstallScript(spec, "")
 }
-func (customAdapter) Environment() []string { return []string{"CUSTOM_AGENT_STATE=/root/custom-state"} }
+func (customAdapter) Environment() []string           { return []string{"CUSTOM_AGENT_STATE=/root/custom-state"} }
+func (customAdapter) PromptArgs(task string) []string { return []string{agents.TaskPrompt(task)} }
 func (customAdapter) Command(pass []string) []string {
 	return append([]string{"custom-binary", "--fixed-option"}, pass...)
 }
-func (customAdapter) Telemetry(bool, []string) *agents.TelemetryPlan { return nil }
-func (customAdapter) ReservedPaths() []string                        { return []string{"/custom-reserved"} }
+func (customAdapter) Telemetry(bool, []string) *agents.TelemetryPlan         { return nil }
+func (customAdapter) SpawnTool(string, bool, []string) *agents.SpawnToolPlan { return nil }
+func (customAdapter) ReservedPaths() []string                                { return []string{"/custom-reserved"} }
 
 func TestLaunchUsesOnlyInjectedAdapterContract(t *testing.T) {
 	f := setup(t)

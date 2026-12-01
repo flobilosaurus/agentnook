@@ -50,10 +50,10 @@ func TestPackageBoundaries(t *testing.T) {
 		"agents/pi":       {"agents"}, "agents/opencode": {"agents"}, "agents/claude": {"agents"},
 		"config": {"agents"}, "paths": {"agents", "config"},
 		"vm": {"agents", "config"}, "images": {"agents", "config", "paths", "vm"},
-		"telemetry": {"agents"}, "herdr": {"telemetry"}, "egress": {},
+		"telemetry": {"agents"}, "herdr": {"telemetry"}, "egress": {}, "spawn": {"agents"},
 		"fleet": {"agents", "config", "paths", "telemetry"},
 		"tui":   {"agents", "config", "images", "fleet", "egress"},
-		"cli":   {"agents", "agents/registry", "config", "paths", "vm", "images", "telemetry", "herdr", "fleet", "tui", "egress"},
+		"cli":   {"agents", "agents/registry", "config", "paths", "vm", "images", "telemetry", "herdr", "fleet", "tui", "egress", "spawn"},
 	}
 	for _, p := range info.Packages {
 		if strings.HasPrefix(p.Path, module+"/internal/") && (len(p.PackageData.GoFiles) > 0 || len(p.PackageData.CgoFiles) > 0) {
@@ -207,8 +207,8 @@ func TestConcreteKnowledgeStaysInsideAdapters(t *testing.T) {
 		if strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "_test.mjs") {
 			return nil
 		}
-		if strings.HasSuffix(path, ".ts") || strings.HasSuffix(path, ".mjs") {
-			if adapterDirectory(relative) == "" && filepath.ToSlash(relative) != "internal/agents/report.mjs" {
+		if strings.HasSuffix(path, ".ts") || strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".cjs") || strings.HasSuffix(path, ".js") {
+			if asset := filepath.ToSlash(relative); adapterDirectory(relative) == "" && asset != "internal/agents/report.mjs" && asset != "internal/spawn/nook-spawn.cjs" {
 				t.Errorf("guest asset outside adapter: %s", relative)
 			}
 			return nil
@@ -232,7 +232,7 @@ func TestConcreteKnowledgeStaysInsideAdapters(t *testing.T) {
 
 func TestAdaptersOwnTheirEmbeddedAssets(t *testing.T) {
 	root := repository(t)
-	assets := map[string][]string{"pi": {"status.ts"}, "opencode": {"plugin.mjs"}, "claude": {"supervisor.mjs", "hook.mjs"}}
+	assets := map[string][]string{"pi": {"status.ts", "spawn.ts"}, "opencode": {"plugin.mjs", "spawn.mjs"}, "claude": {"supervisor.mjs", "hook.mjs", "spawn.js"}}
 	for name, required := range assets {
 		dir := filepath.Join(root, "internal", "agents", name)
 		files, err := parser.ParseDir(token.NewFileSet(), dir, func(info fs.FileInfo) bool { return !strings.HasSuffix(info.Name(), "_test.go") }, parser.ParseComments)
