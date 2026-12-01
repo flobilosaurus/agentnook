@@ -49,15 +49,18 @@ func (r Resources) Validate() error {
 }
 
 type Project struct {
-	Profile      string   `toml:"profile"`
-	VM           Options  `toml:"vm"`
-	Mounts       []Mount  `toml:"mounts,omitempty"`
-	NoWorkspace  bool     `toml:"no_workspace,omitempty"`
-	EnvNames     []string `toml:"env,omitempty"`     // Host variable names only, never values.
-	Network      string   `toml:"network,omitempty"` // Empty/full skips approvals; all modes block private targets.
-	AllowPrivate []string `toml:"allow_private,omitempty"`
-	AllowHosts   []string `toml:"allow_hosts,omitempty"`
+	Profile        string   `toml:"profile"`
+	VM             Options  `toml:"vm"`
+	Mounts         []Mount  `toml:"mounts,omitempty"`
+	NoWorkspace    bool     `toml:"no_workspace,omitempty"`
+	CloneWorkspace bool     `toml:"clone_workspace,omitempty"`
+	EnvNames       []string `toml:"env,omitempty"`     // Host variable names only, never values.
+	Network        string   `toml:"network,omitempty"` // Empty/full skips approvals; all modes block private targets.
+	AllowPrivate   []string `toml:"allow_private,omitempty"`
+	AllowHosts     []string `toml:"allow_hosts,omitempty"`
 }
+
+func (p Project) GuestOnlyWorkspace() bool { return p.NoWorkspace || p.CloneWorkspace }
 
 type Workspace struct {
 	Agent  string             `toml:"agent"`
@@ -277,6 +280,9 @@ func (c Config) Validate() error {
 			}
 			if err := project.ValidateNetwork(); err != nil {
 				return fmt.Errorf("project %q: %w", path, err)
+			}
+			if project.NoWorkspace && project.CloneWorkspace {
+				return fmt.Errorf("project %q: no_workspace and clone_workspace cannot both be set", path)
 			}
 			if err := ValidateMounts(project.Mounts); err != nil {
 				return fmt.Errorf("project %q: %w", path, err)

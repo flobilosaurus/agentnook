@@ -32,6 +32,37 @@ to restore the writable project mount and saved extra shares. New `--mount`
 options require direct workspace mode. Use `--clear-mounts` if you want to
 remove saved shares rather than temporarily skip them.
 
+## Work in an isolated Git checkout
+
+```sh
+nook --clone
+```
+
+From a Git checkout, this copies the current `HEAD` commit and its reachable
+history into a fresh `/workspace` in the VM, checked out at detached HEAD.
+Uncommitted changes, untracked files, other branches, and local Git config
+aren't copied. Neither the source checkout nor saved extra directory shares
+are mounted. Git must be installed on the host and the history must be
+available locally. Submodules and Git LFS content aren't fetched automatically.
+Anything committed in the copied history, including old secrets, is visible
+to the agent.
+
+If the source has an `origin` with one credential-free HTTPS or SSH URL,
+the clone gets that URL and its separate push URL, if configured. Local
+paths, custom transports, embedded credentials and ambiguous multi-URL
+origins are not copied. Host URL rewrites, credential helpers and keys aren't
+copied either; authenticate inside the VM as needed. If `origin` wasn't
+copied, add it manually. To keep your work, commit and push before exiting:
+
+```sh
+git push origin HEAD:refs/heads/nook-changes
+```
+
+Nothing is synced back to your host. The checkout is deleted when the VM
+exits; your agent profile still persists. Like `--no-workspace`, `--clone` is
+saved per project directory and agent. Use `--workspace` to restore the
+writable host mount or `--no-workspace` for an empty guest workspace.
+
 ## Publish TCP ports on the host
 
 ```sh

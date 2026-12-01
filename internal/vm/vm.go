@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -106,12 +107,10 @@ func (s *Session) run(binary string, args []string, streams IO, env []string) in
 		return signalCode(s.interrupted)
 	}
 	cmd := exec.Command(binary, args...)
-	if env != nil {
-		cmd.Env = append(os.Environ(), env...)
-	}
+	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = streams.In, streams.Out, streams.Err
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintln(streams.Err, "nook: start smolvm:", err)
+		fmt.Fprintf(streams.Err, "nook: start %s: %v\n", filepath.Base(binary), err)
 		return 1
 	}
 	done := make(chan error, 1)
@@ -134,7 +133,7 @@ func (s *Session) run(binary string, args []string, streams IO, env []string) in
 				}
 				return exit.ExitCode()
 			}
-			fmt.Fprintln(streams.Err, "nook: smolvm:", err)
+			fmt.Fprintf(streams.Err, "nook: %s: %v\n", filepath.Base(binary), err)
 			return 1
 		}
 	}

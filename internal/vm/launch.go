@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,7 +61,8 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	name := "nook-run-" + strings.ToLower(rand.Text())
 	create := []string{"machine", "create", "--name", name}
 	execute := []string{"machine", "exec", "--name", name}
-	source := ""
+	source, cloneProject := "", ""
+	guestWorkspace := false
 	var envNames, credentialSpecs, hostPatterns, brokerHosts []string
 	forwardedEnv := make(map[string]bool)
 	mediated := false
@@ -91,6 +94,15 @@ func Launch(binary string, args []string, streams IO) (code int) {
 		value := args[i+1]
 		i++
 		switch arg {
+		case CloneProjectFlag:
+			if cloneProject != "" || !validCloneProject(value) {
+				fmt.Fprintln(streams.Err, "nook: invalid clone project")
+				return 1
+			}
+			cloneProject = value
+			continue
+		case "--volume":
+			guestWorkspace = guestWorkspace || value == "/workspace"
 		case "--allow-private":
 			privateExceptions = true
 		case "--allow-host-pattern":
@@ -125,6 +137,13 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	if source == "" || split < 0 || split+1 == len(args) {
 		fmt.Fprintln(streams.Err, "nook: missing artifact or agent command")
 		return 1
+	}
+	if cloneProject != "" {
+		if !guestWorkspace {
+			fmt.Fprintln(streams.Err, "nook: clone requires a guest-only workspace")
+			return 1
+		}
+		create = append(create, "--label", CloneProjectLabel+"="+cloneProject)
 	}
 	credentialNames, err := CredentialEnvNames(credentialSpecs)
 	if err != nil {
@@ -175,7 +194,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			return 1
 		}
 		start = append(start, "--mediated-egress", "--egress-interceptor", streams.Mediation.Address)
-		startEnv = []string{"SMOLVM_INTERCEPTOR_TOKEN=" + streams.Mediation.Token}
+		startEnv = append(os.Environ(), "SMOLVM_INTERCEPTOR_TOKEN="+streams.Mediation.Token)
 	}
 	networkMode := "full"
 	if mediated {
@@ -195,6 +214,22 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	execute = append(execute, "--")
 	execute = append(execute, args[split+1:]...)
 	quiet := IO{Out: streams.Err, Err: streams.Err}
+	var bundle string
+	var remote cloneRemote
+	if cloneProject != "" {
+		remote = readCloneRemote(cloneProject, quiet.Err)
+		dir, err := os.MkdirTemp("", "nook-clone-")
+		if err != nil {
+			fmt.Fprintln(streams.Err, "nook: create private Git bundle directory:", err)
+			return 1
+		}
+		defer os.RemoveAll(dir)
+		bundle = filepath.Join(dir, "head.bundle")
+		if code := bundleClone(session, cloneProject, bundle, quiet); code != 0 {
+			fmt.Fprintln(streams.Err, "nook: could not bundle HEAD; clone needs the full commit history locally")
+			return code
+		}
+	}
 	var finishAudit func(bool) error
 	started := false
 	defer func() {
@@ -231,6 +266,15 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	started = true // A failed/interrupted start may still have spawned a VMM.
 	if code = session.run(binary, start, quiet, startEnv); code != 0 {
 		return code
+	}
+	if bundle != "" {
+		if code = seedClone(session, binary, name, bundle, "/tmp/"+name+".bundle", remote, quiet); code != 0 {
+			return code
+		}
+		if err := os.Remove(bundle); err != nil {
+			fmt.Fprintln(streams.Err, "nook: remove temporary Git bundle:", err)
+			return 1
+		}
 	}
 	return session.Run(binary, execute, streams)
 }

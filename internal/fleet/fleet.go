@@ -32,7 +32,8 @@ const maxOutput = 4 << 20
 type Instance struct {
 	Name, State, Profile, Image string
 	Project                     string // Exact launch directory; never replaced by Git grouping.
-	NoWorkspace                 bool   // Observed guest-only workspace, no project bind mount.
+	NoWorkspace                 bool   // Observed empty guest workspace, no project bind mount.
+	CloneWorkspace              bool   // Observed guest-only Git checkout.
 	Workspace                   Workspace
 	ImageName, BaseImage        string
 	Agent, AgentVersion         string
@@ -151,8 +152,12 @@ func (s *Source) Load(ctx context.Context) (Snapshot, error) {
 			continue // Not an agentnook instance in this data home.
 		}
 		label, noWorkspace := machine.Labels["agentnook.no-workspace-project"]
-		if noWorkspace {
-			if workspaces != 0 || !filepath.IsAbs(label) || filepath.Clean(label) != label || unsafeText(label) {
+		cloneLabel, cloneWorkspace := machine.Labels["agentnook.clone-project"]
+		if cloneWorkspace {
+			label = cloneLabel
+		}
+		if noWorkspace || cloneWorkspace {
+			if (noWorkspace && cloneWorkspace) || workspaces != 0 || !filepath.IsAbs(label) || filepath.Clean(label) != label || unsafeText(label) {
 				continue // A label cannot override an observed mount or supply an invalid path.
 			}
 			project = label
@@ -179,7 +184,7 @@ func (s *Source) Load(ctx context.Context) (Snapshot, error) {
 			allowHosts, _ = config.NormalizeAllowHosts(strings.Split(value, ","))
 		}
 		result.Instances = append(result.Instances, Instance{
-			Name: machine.Name, State: machine.State, Profile: profile, Image: image, Agent: agent, Project: project, NoWorkspace: noWorkspace, Network: network,
+			Name: machine.Name, State: machine.State, Profile: profile, Image: image, Agent: agent, Project: project, NoWorkspace: noWorkspace, CloneWorkspace: cloneWorkspace, Network: network,
 			EnvNames: launchEnvNames(machine.Labels), AllowHosts: allowHosts, PortBindings: parsePortBindings(machine.PortMappings),
 			CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, PID: machine.PID,
 			StorageGiB: machine.StorageGiB, CreatedAt: created, Ephemeral: machine.Ephemeral || machine.Labels["agentnook.ephemeral"] == "true", Mounts: shares,

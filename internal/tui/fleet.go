@@ -251,7 +251,10 @@ func (m *fleetModel) refreshDetails() {
 	}
 	add("Forwarded environment", env)
 	workspace := "project mounted"
-	if vm.NoWorkspace {
+	switch {
+	case vm.CloneWorkspace:
+		workspace = "isolated Git checkout"
+	case vm.NoWorkspace:
 		workspace = "guest-only (no project mount)"
 	}
 	add("Workspace", workspace)

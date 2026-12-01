@@ -43,7 +43,7 @@ Commands:
 Everything after -- is passed unchanged to your agent.
 Example: nook -- --continue
 
-Use --no-workspace to keep project files out of the VM.
+Use --no-workspace for an empty guest workspace or --clone for an isolated Git checkout.
 Use --credential for host-held API keys, --allow-host to restrict outbound
 access, --env to forward variables, --mount to share directories, and
 --port to publish a VM TCP port.
@@ -65,6 +65,7 @@ Agent, profile and image:
 
 Directory shares and environment:
   --no-workspace           Save guest-only workspace mode; skip saved extra shares
+  --clone                  Save isolated Git checkout mode (committed HEAD only)
   --workspace              Restore the writable project mount and saved extra shares
   --mount HOST:GUEST[:ro]   Share a directory; add :ro for read-only access
   --clear-mounts           Clear saved extra directory shares
@@ -195,6 +196,7 @@ func (a App) Run(args []string) int {
 	memory := fs.Int("mem", 0, "memory MiB")
 	storage := fs.Int("storage", 0, "disk GiB")
 	noWorkspace := fs.Bool("no-workspace", false, "save guest-only workspace mode")
+	cloneWorkspace := fs.Bool("clone", false, "save isolated Git checkout mode")
 	directWorkspace := fs.Bool("workspace", false, "save direct workspace mode")
 	var mountValues []string
 	fs.Func("mount", "extra HOST:GUEST[:ro]", func(s string) error { mountValues = append(mountValues, s); return nil })
@@ -253,8 +255,8 @@ func (a App) Run(args []string) int {
 	if *selectImage && set["image"] {
 		return a.fail(2, errors.New("--select-image and --image cannot be combined"))
 	}
-	if set["no-workspace"] && set["workspace"] {
-		return a.fail(2, errors.New("--no-workspace and --workspace cannot be combined"))
+	if set["no-workspace"] && (set["workspace"] || set["clone"]) || set["workspace"] && set["clone"] {
+		return a.fail(2, errors.New("--no-workspace, --workspace, and --clone cannot be combined"))
 	}
 	if *clearMounts && set["mount"] {
 		return a.fail(2, errors.New("--mount and --clear-mounts cannot be combined"))
@@ -365,18 +367,24 @@ func (a App) Run(args []string) int {
 		selected.VM = cfg.DefaultOptions(agent)
 	}
 	saved := selected
-	workspaceChanged := *noWorkspace || *directWorkspace
+	workspaceChanged := *noWorkspace || *directWorkspace || *cloneWorkspace
 	if workspaceChanged {
 		selected.NoWorkspace = *noWorkspace
+		selected.CloneWorkspace = *cloneWorkspace
 	}
 	projectMount := project
-	if selected.NoWorkspace {
+	if selected.GuestOnlyWorkspace() {
 		projectMount = ""
 		if set["mount"] {
 			return a.fail(2, errors.New("--mount requires a direct workspace; use --workspace to re-enable host directory mounts"))
 		}
 	} else if err := p.ValidateProject(project); err != nil {
 		return a.fail(1, err)
+	}
+	if selected.CloneWorkspace {
+		if err := vm.CheckClone(project); err != nil {
+			return a.fail(2, err)
+		}
 	}
 	if set["network"] {
 		selected.Network = *network
@@ -413,7 +421,7 @@ func (a App) Run(args []string) int {
 		selected.Mounts = nil
 	}
 	mounts := selected.Mounts
-	if selected.NoWorkspace {
+	if selected.GuestOnlyWorkspace() {
 		mounts = nil
 	}
 	validateMounts := func() error { return p.ValidateMounts(mounts, a.Agents.ReservedPaths()...) }
@@ -568,7 +576,10 @@ func (a App) Run(args []string) int {
 	}
 	vmArgs := vm.Args(projectMount, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, mounts...)
 	launchArgs := append([]string{"machine", "run"}, envForwardArgs(selected.EnvNames)...)
-	if selected.NoWorkspace {
+	switch {
+	case selected.CloneWorkspace:
+		launchArgs = append(launchArgs, vm.CloneProjectFlag, project)
+	case selected.NoWorkspace:
 		launchArgs = append(launchArgs, "--label", "agentnook.no-workspace-project="+project)
 	}
 	for _, port := range ports {
@@ -608,7 +619,7 @@ func (a App) Run(args []string) int {
 			(!set["allow-private"] && !*clearPrivate && !slices.Equal(latestSelection.AllowPrivate, saved.AllowPrivate)) {
 			return errors.New("saved network policy changed; retry launch")
 		}
-		if (!workspaceChanged && latestSelection.NoWorkspace != saved.NoWorkspace) ||
+		if (!workspaceChanged && (latestSelection.NoWorkspace != saved.NoWorkspace || latestSelection.CloneWorkspace != saved.CloneWorkspace)) ||
 			(!set["mount"] && !*clearMounts && !slices.Equal(latestSelection.Mounts, saved.Mounts)) {
 			return errors.New("saved workspace or mounts changed; retry launch")
 		}
@@ -656,7 +667,10 @@ func (a App) Run(args []string) int {
 	for _, cidr := range selected.AllowPrivate {
 		fmt.Fprintf(a.Err, "Private-network exception: %s (all ports and transports; cloud metadata stays blocked)\n", cidr)
 	}
-	if selected.NoWorkspace {
+	switch {
+	case selected.CloneWorkspace:
+		fmt.Fprintln(a.Err, "Workspace: isolated Git checkout of HEAD at /workspace; push commits before exiting")
+	case selected.NoWorkspace:
 		fmt.Fprintln(a.Err, "Workspace: guest-only /workspace; project and extra directories are not mounted")
 	}
 	for _, mount := range mounts {

@@ -153,6 +153,9 @@ func TestRealVM(t *testing.T) {
 	if err := json.Unmarshal(auth, &credentials); err != nil || credentials == nil || len(credentials) != 0 {
 		t.Fatalf("expected a new, empty credential store; parse error: %v", err)
 	}
+	t.Run("CloneWorkspace", func(t *testing.T) {
+		fixture.withWorkspace(t, "clone-workspace").testPiCloneWorkspace(t)
+	})
 	t.Run("NoWorkspace", func(t *testing.T) {
 		fixture.withWorkspace(t, "no-workspace").testPiNoWorkspace(t)
 	})
