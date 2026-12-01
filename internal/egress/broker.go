@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -61,20 +62,22 @@ type registration struct {
 // Broker owns one VM launch. Grants cannot outlive it or apply to another VM.
 // Its control token and mediation token are separate and never enter the guest.
 type Broker struct {
-	info         Info
-	token        []byte
-	controlToken string
-	listener     net.Listener
-	control      net.Listener
-	server       *http.Server
-	file         string
-	done         chan struct{}
-	once         sync.Once
-	wg           sync.WaitGroup
-	slots        chan struct{}
-	mu           sync.Mutex
-	pending      map[string]*pending
-	allowed      map[string]bool
+	info            Info
+	token           []byte
+	controlToken    string
+	listener        net.Listener
+	control         net.Listener
+	server          *http.Server
+	file            string
+	done            chan struct{}
+	once            sync.Once
+	wg              sync.WaitGroup
+	slots           chan struct{}
+	mu              sync.Mutex
+	pending         map[string]*pending
+	allowed         map[string]bool
+	autoAllowed     map[netip.Addr]bool // Immutable launch snapshot.
+	unresolvedHosts []string
 }
 
 func privateDir(path string) error {
@@ -104,7 +107,7 @@ func safeRoot(root string) error {
 	return nil
 }
 
-func Start(root string, info Info) (*Broker, error) {
+func start(root string, info Info, allowHosts []string, lookup hostLookup) (*Broker, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
@@ -122,6 +125,7 @@ func Start(root string, info Info) (*Broker, error) {
 	info.Session = strings.ToLower(rand.Text())
 	b := &Broker{info: info, token: token, controlToken: rand.Text() + rand.Text(), done: make(chan struct{}),
 		slots: make(chan struct{}, maxPending), pending: make(map[string]*pending), allowed: make(map[string]bool)}
+	b.autoAllowed, b.unresolvedHosts = resolveAutoAllow(allowHosts, lookup)
 	var err error
 	b.listener, err = net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -210,6 +214,15 @@ func (b *Broker) handleFlow(conn net.Conn) {
 		return
 	}
 	_ = conn.SetDeadline(deadline)
+	if b.autoAllowed[f.ip] {
+		select {
+		case <-b.done:
+			_, _ = conn.Write([]byte{1})
+		default:
+			_, _ = conn.Write([]byte{0})
+		}
+		return
+	}
 	key := f.machine + "/" + f.target
 	b.mu.Lock()
 	if b.allowed[key] {

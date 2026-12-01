@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flobilosaurus/agentnook/internal/config"
@@ -60,4 +61,23 @@ func CredentialEnvNames(specs []string) ([]string, error) {
 		envNames = append(envNames, variable)
 	}
 	return envNames, nil
+}
+
+// ValidateCredentialHosts checks already validated bindings before saving a launch
+// selection. Credentials must not silently add hosts to the network allowlist.
+func ValidateCredentialHosts(specs, allowHosts []string) error {
+	if len(allowHosts) == 0 {
+		return nil
+	}
+	for _, spec := range specs {
+		_, targets, _ := strings.Cut(spec, "@")
+		hosts, _, _ := strings.Cut(targets, ":")
+		for host := range strings.SplitSeq(hosts, ",") {
+			host = strings.ToLower(strings.TrimSpace(host))
+			if !slices.Contains(allowHosts, host) {
+				return fmt.Errorf("--credential host %q must be listed explicitly with --allow-host; wildcard bindings are not supported with this allowlist", host)
+			}
+		}
+	}
+	return nil
 }

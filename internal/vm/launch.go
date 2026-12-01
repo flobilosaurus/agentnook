@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,10 +60,10 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	create := []string{"machine", "create", "--name", name}
 	execute := []string{"machine", "exec", "--name", name}
 	source := ""
-	var envNames, credentialSpecs []string
+	var envNames, credentialSpecs, hostPatterns, brokerHosts []string
 	forwardedEnv := make(map[string]bool)
 	mediated := false
-	privateExceptions := false
+	blockPrivate, privateExceptions := false, false
 	split := -1
 	for i := 2; i < len(args); i++ {
 		arg := args[i]
@@ -79,6 +80,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			continue
 		}
 		if arg == "--net" || arg == "--block-private" {
+			blockPrivate = blockPrivate || arg == "--block-private"
 			create = append(create, arg)
 			continue
 		}
@@ -87,13 +89,18 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			return 1
 		}
 		value := args[i+1]
+		i++
 		switch arg {
 		case "--allow-private":
 			privateExceptions = true
+		case "--allow-host-pattern":
+			hostPatterns = append(hostPatterns, value)
+		case "--broker-allow-host":
+			brokerHosts = append(brokerHosts, value)
+			continue
 		case "--credential":
 			credentialSpecs = append(credentialSpecs, value)
 		}
-		i++
 		// Forward values only to the agent exec. Watch gets validated names, never values.
 		if arg == "--secret-env" {
 			guest, host, ok := strings.Cut(value, "=")
@@ -124,6 +131,17 @@ func Launch(binary string, args []string, streams IO) (code int) {
 		fmt.Fprintln(streams.Err, "nook:", err)
 		return 1
 	}
+	if len(hostPatterns) > 0 {
+		hosts, err := config.NormalizeAllowHosts(hostPatterns)
+		if err != nil || !slices.Equal(hosts, hostPatterns) || mediated || privateExceptions || !blockPrivate {
+			fmt.Fprintln(streams.Err, "nook: invalid host allowlist policy; refusing launch")
+			return 1
+		}
+		if err := ValidateCredentialHosts(credentialSpecs, hosts); err != nil {
+			fmt.Fprintln(streams.Err, "nook:", err)
+			return 1
+		}
+	}
 	if mediated && len(credentialNames) > 0 {
 		fmt.Fprintln(streams.Err, "nook: credential bindings cannot be combined with mediated egress; refusing launch")
 		return 1
@@ -131,6 +149,13 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	for _, name := range credentialNames {
 		if forwardedEnv[name] {
 			fmt.Fprintln(streams.Err, "nook: a bound credential is also forwarded via the environment; refusing launch")
+			return 1
+		}
+	}
+	if len(brokerHosts) > 0 {
+		hosts, err := config.NormalizeAllowHosts(brokerHosts)
+		if err != nil || !slices.Equal(hosts, brokerHosts) || !mediated || privateExceptions || !blockPrivate {
+			fmt.Fprintln(streams.Err, "nook: invalid broker host allowlist policy; refusing launch")
 			return 1
 		}
 	}
@@ -145,12 +170,17 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			fmt.Fprintln(streams.Err, "nook: mediated network requires a host broker; refusing unrestricted launch")
 			return 1
 		}
+		if !slices.Equal(brokerHosts, streams.Mediation.AllowHosts) {
+			fmt.Fprintln(streams.Err, "nook: broker host allowlist differs from launch plan; refusing launch")
+			return 1
+		}
 		start = append(start, "--mediated-egress", "--egress-interceptor", streams.Mediation.Address)
 		startEnv = []string{"SMOLVM_INTERCEPTOR_TOKEN=" + streams.Mediation.Token}
 	}
 	networkMode := "full"
 	if mediated {
 		networkMode = "ask"
+		hostPatterns = brokerHosts
 	}
 	envNames, err = config.NormalizeEnvNames(envNames)
 	if err != nil {
@@ -160,6 +190,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	create = append(create, "--label", "agentnook.image="+source,
 		"--label", "agentnook.network="+networkMode,
 		"--label", "agentnook.env="+strings.Join(envNames, ","),
+		"--label", "agentnook.allow-hosts="+strings.Join(hostPatterns, ","),
 		"--label", "agentnook.ephemeral=true", "--", "sleep", "infinity")
 	execute = append(execute, "--")
 	execute = append(execute, args[split+1:]...)

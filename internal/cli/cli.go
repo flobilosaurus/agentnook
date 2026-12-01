@@ -43,8 +43,9 @@ Commands:
 Everything after -- is passed unchanged to your agent.
 Example: nook -- --continue
 
-Use --credential for host-held API keys, --env to forward variables,
---mount to share directories, and --port to publish a VM TCP port.
+Use --credential for host-held API keys, --allow-host to restrict outbound
+access, --env to forward variables, --mount to share directories, and
+--port to publish a VM TCP port.
 Run nook --help-all for syntax and all launch options.
 Run nook <command> --help for command details.
 `
@@ -72,6 +73,11 @@ Directory shares and environment:
 
 Network:
   --network ask|full       TCP approval mode (default: full)
+  --allow-host HOST        Replace saved outbound host allowlist (repeatable; exact DNS
+                           names only; cannot combine with private exceptions).
+                           In ask mode, auto-approve listed hosts' resolved TCP targets.
+  --clear-allow-hosts      Clear list; ask prompts for all public TCP targets again,
+                           full restores unrestricted public egress
   --allow-private CIDR     Replace saved private-network exceptions (repeatable; full only)
   --clear-allow-private    Clear saved private-network exceptions
   --port HOST:GUEST        Publish a guest TCP port on host loopback (repeatable;
@@ -98,7 +104,7 @@ Examples:
   nook --mount ../lib:/mnt/lib:ro
   nook --env MY_VAR -- --continue
   nook --port 8080:3000
-  nook --credential openai=OPENAI_API_KEY@api.openai.com
+  nook --allow-host api.openai.com --credential openai=OPENAI_API_KEY@api.openai.com
 
 Setup is saved for the exact folder; each agent keeps its own selection.
 Image defaults affect new selections, not already configured folders.
@@ -196,6 +202,9 @@ func (a App) Run(args []string) int {
 	fs.Func("port", "publish TCP HOST:GUEST on host loopback for this run", func(s string) error { portValues = append(portValues, s); return nil })
 	var credentialSpecs []string
 	fs.Func("credential", "host HTTPS credential binding", func(s string) error { credentialSpecs = append(credentialSpecs, s); return nil })
+	var hostValues []string
+	fs.Func("allow-host", "exact outbound DNS hostname", func(s string) error { hostValues = append(hostValues, s); return nil })
+	clearHosts := fs.Bool("clear-allow-hosts", false, "clear saved outbound host allowlist")
 	var privateValues []string
 	fs.Func("allow-private", "private CIDR exception (full only)", func(s string) error { privateValues = append(privateValues, s); return nil })
 	clearPrivate := fs.Bool("clear-allow-private", false, "remove saved private CIDR exceptions")
@@ -242,6 +251,9 @@ func (a App) Run(args []string) int {
 	if *clearMounts && set["mount"] {
 		return a.fail(2, errors.New("--mount and --clear-mounts cannot be combined"))
 	}
+	if *clearHosts && set["allow-host"] {
+		return a.fail(2, errors.New("--allow-host and --clear-allow-hosts cannot be combined"))
+	}
 	if *clearPrivate && set["allow-private"] {
 		return a.fail(2, errors.New("--allow-private and --clear-allow-private cannot be combined"))
 	}
@@ -265,6 +277,10 @@ func (a App) Run(args []string) int {
 		}
 	}
 	envNames, err = checkedEnvNames(envNames)
+	if err != nil {
+		return a.fail(2, err)
+	}
+	allowHosts, err := config.NormalizeAllowHosts(hostValues)
 	if err != nil {
 		return a.fail(2, err)
 	}
@@ -340,7 +356,7 @@ func (a App) Run(args []string) int {
 	if !mapped {
 		selected.VM = cfg.DefaultOptions(agent)
 	}
-	savedEnv, savedNetwork := selected.EnvNames, selected.Network
+	saved := selected
 	if set["network"] {
 		selected.Network = *network
 	}
@@ -353,7 +369,7 @@ func (a App) Run(args []string) int {
 	case *clearEnv:
 		selected.EnvNames = nil
 	default:
-		selected.EnvNames, err = checkedEnvNames(savedEnv)
+		selected.EnvNames, err = checkedEnvNames(saved.EnvNames)
 		if err != nil {
 			return a.fail(2, fmt.Errorf("saved environment: %w (export it or run nook --clear-env)", err))
 		}
@@ -383,7 +399,15 @@ func (a App) Run(args []string) int {
 	} else if *clearPrivate {
 		selected.AllowPrivate = nil
 	}
+	if set["allow-host"] {
+		selected.AllowHosts = allowHosts
+	} else if *clearHosts {
+		selected.AllowHosts = nil
+	}
 	if err := selected.ValidateNetwork(); err != nil {
+		return a.fail(2, err)
+	}
+	if err := vm.ValidateCredentialHosts(credentialSpecs, selected.AllowHosts); err != nil {
 		return a.fail(2, err)
 	}
 	applyResources := func() {
@@ -524,11 +548,16 @@ func (a App) Run(args []string) int {
 	for _, spec := range credentialSpecs {
 		launchArgs = append(launchArgs, "--credential", spec)
 	}
+	hostFlag := "--allow-host-pattern" // Unlike smolvm's --allow-host, matches just the exact name.
 	if selected.Network == "ask" {
 		launchArgs = append(launchArgs, "--mediated-egress")
+		hostFlag = "--broker-allow-host" // Host-only launch plan entry, never forwarded to smolvm.
 	}
 	for _, cidr := range selected.AllowPrivate {
 		launchArgs = append(launchArgs, "--allow-private", cidr)
+	}
+	for _, host := range selected.AllowHosts {
+		launchArgs = append(launchArgs, hostFlag, host)
 	}
 	vmArgs = append(launchArgs, vmArgs[2:]...)
 	if *dryRun {
@@ -541,11 +570,14 @@ func (a App) Run(args []string) int {
 	}
 	err = config.Update(p.ConfigFile(), func(current *config.Config) error {
 		w := current.Projects[project]
-		if !set["env"] && !*clearEnv && !slices.Equal(w.Agents[agent].EnvNames, savedEnv) {
+		latestSelection := w.Agents[agent]
+		if !set["env"] && !*clearEnv && !slices.Equal(latestSelection.EnvNames, saved.EnvNames) {
 			return errors.New("saved environment forwards changed; retry launch")
 		}
-		if len(credentialNames) > 0 && !set["network"] && w.Agents[agent].Network != savedNetwork {
-			return errors.New("saved network mode changed; retry launch")
+		if (!set["network"] && latestSelection.Network != saved.Network) ||
+			(!set["allow-host"] && !*clearHosts && !slices.Equal(latestSelection.AllowHosts, saved.AllowHosts)) ||
+			(!set["allow-private"] && !*clearPrivate && !slices.Equal(latestSelection.AllowPrivate, saved.AllowPrivate)) {
+			return errors.New("saved network policy changed; retry launch")
 		}
 		if err := p.ValidateMounts(selected.Mounts, a.Agents.ReservedPaths()...); err != nil {
 			return err
@@ -581,6 +613,9 @@ func (a App) Run(args []string) int {
 	}
 	fmt.Fprintf(a.Err, "nook: %s\nAgent: %s\nProfile: %s\n%s\n", project, agent, selected.Profile, images.Summary(selected.VM, cfg.Images, a.Agents))
 	fmt.Fprintln(a.Err, "Host/LAN: blocked (including host loopback, private networks and cloud metadata)")
+	if len(selected.AllowHosts) > 0 {
+		fmt.Fprintln(a.Err, "Outbound host allowlist:", strings.Join(selected.AllowHosts, ", "))
+	}
 	for _, port := range ports {
 		host, guest, _ := strings.Cut(port, ":")
 		fmt.Fprintf(a.Err, "Inbound TCP: host loopback port %s -> guest port %s\n", host, guest)
@@ -621,13 +656,16 @@ func (a App) Run(args []string) int {
 	streams := vm.IO{In: a.In, Out: out, Err: a.Err}
 	historyInfo := egress.Info{Project: project, Profile: selected.Profile, Agent: agent}
 	if selected.Network == "ask" {
-		broker, err := egress.Start(p.Root, egress.Info{Project: project, Profile: selected.Profile, Agent: agent})
+		broker, err := egress.Start(p.Root, historyInfo, selected.AllowHosts...)
 		if err != nil {
 			return a.fail(1, fmt.Errorf("network broker: %w", err))
 		}
 		defer broker.Close()
-		streams.Mediation = &vm.Mediation{Address: broker.Address(), Token: broker.Token()}
+		streams.Mediation = &vm.Mediation{Address: broker.Address(), Token: broker.Token(), AllowHosts: selected.AllowHosts}
 		historyInfo.Session = broker.Session()
+		if unresolved := broker.UnresolvedHosts(); len(unresolved) > 0 {
+			fmt.Fprintln(a.Err, "Network: no public addresses resolved for these allowlisted hosts; no automatic approval from these entries:", strings.Join(unresolved, ", "))
+		}
 		fmt.Fprintln(a.Err, "Network: ask — open Approvals in nook watch in another terminal with the same AGENTNOOK_HOME; unanswered TCP connections are denied after 12s.")
 	}
 	mode := selected.Network

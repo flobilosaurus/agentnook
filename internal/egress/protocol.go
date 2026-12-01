@@ -21,7 +21,8 @@ import (
 type flow struct {
 	machine  string
 	target   string
-	hint     string // TLS SNI
+	ip       netip.Addr // Destination attested by the authenticated host prelude.
+	hint     string     // TLS SNI
 	httpHost string
 }
 
@@ -68,6 +69,7 @@ func readFlow(r io.Reader, token []byte) (flow, error) {
 	return flow{
 		machine:  hex.EncodeToString(fixed[40:56]),
 		target:   netip.AddrPortFrom(ip, binary.BigEndian.Uint16(fixed[73:75])).String(),
+		ip:       ip,
 		hint:     serverName(payload),
 		httpHost: httpHost(payload),
 	}, nil

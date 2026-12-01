@@ -15,6 +15,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
+
+	"github.com/flobilosaurus/agentnook/internal/egress"
 )
 
 func (f realVMFixture) testPiNetworkApproval(t *testing.T) {
@@ -23,13 +25,22 @@ func (f realVMFixture) testPiNetworkApproval(t *testing.T) {
 	network.expect(t, 8*time.Second, `Pending requests`)
 	network.expect(t, 5*time.Second, `No pending connections`)
 
-	pi := startTestTerminal(t, f.command(ctx, "--agent", "pi", "--profile", "smoke", "--network", "ask", "--", "--offline", "--no-session"))
+	pi := startTestTerminal(t, f.command(ctx, "--agent", "pi", "--profile", "smoke", "--network", "ask",
+		"--allow-host", "example.com", "--", "--offline", "--no-session"))
 	defer func() {
 		if t.Failed() {
 			t.Logf("Pi terminal:\n%s\nNetwork terminal:\n%s", pi.text(), network.text())
 		}
 	}()
 	pi.expect(t, 90*time.Second, `Pi can explain its own features`)
+
+	// The listed example.com must work without keyboard input. Other
+	// public destinations must still reach the broker, not a DNS denylist.
+	pi.send(t, `!curl -q -4 -fsS --noproxy '*' --max-time 10 -o /dev/null -w 'Allowlisted HTTP %{http_code}\n' https://example.com/`+"\r")
+	pi.expect(t, 12*time.Second, `Allowlisted HTTP 200`)
+	if view, err := egress.Load(f.data); err != nil || len(view.Requests) != 0 {
+		t.Fatal("automatic approval entered queue", view, err)
+	}
 
 	// Use plain HTTP and don't follow GitHub's HTTPS redirect: approve one
 	// connection, not multiple. The actual status isn't in the echoed input.
@@ -54,6 +65,16 @@ func (f realVMFixture) testPiNetworkApproval(t *testing.T) {
 	network.wait(t)
 	pi.send(t, "/quit\r")
 	pi.wait(t)
+	view, err := egress.ReadHistory(f.data, egress.HistoryQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range view.Page.Events {
+		if event.Decision == "allowed" && event.Protocol == "tcp" && strings.HasSuffix(event.Target, ":443") {
+			return
+		}
+	}
+	t.Fatal("automatic TCP approval missing from audit", view.Page.Events)
 }
 
 // Observe text rendered to a real PTY and send the same keys a user would.

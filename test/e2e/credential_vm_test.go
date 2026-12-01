@@ -47,7 +47,7 @@ func (p credentialProbe) shellCommand() string { return "node " + guestCredentia
 
 func (p credentialProbe) command(ctx context.Context, f realVMFixture, agent string, agentArgs ...string) *exec.Cmd {
 	cmd := f.command(ctx, append([]string{"--agent", agent, "--profile", "smoke", "--network", "full",
-		"--credential", "smoke=AGENTNOOK_E2E_CREDENTIAL@" + credentialTestHost, "--"}, agentArgs...)...)
+		"--allow-host", credentialTestHost, "--credential", "smoke=AGENTNOOK_E2E_CREDENTIAL@" + credentialTestHost, "--"}, agentArgs...)...)
 	cmd.Env = append(cmd.Env, "AGENTNOOK_E2E_CREDENTIAL="+p.auth)
 	return cmd
 }

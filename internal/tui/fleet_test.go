@@ -27,7 +27,7 @@ func watchKey(value string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, R
 
 func fleetSnapshot() fleet.Snapshot {
 	return fleet.Snapshot{Instances: []fleet.Instance{
-		{Name: "run-a", Project: "/repo", Agent: "pi", Profile: "private", State: "running", Network: "ask", EnvNames: []string{"API_TOKEN", "DEBUG"}, CPUs: 2, MemoryMiB: 2048,
+		{Name: "run-a", Project: "/repo", Agent: "pi", Profile: "private", State: "running", Network: "full", AllowHosts: []string{"api.example.com"}, EnvNames: []string{"API_TOKEN", "DEBUG"}, CPUs: 2, MemoryMiB: 2048,
 			PortBindings: []fleet.PortBinding{{Host: 1455, Guest: 1455, Protocol: "tcp"}, {Host: 53, Guest: 53, Protocol: "udp"}},
 			AgentVersion: "1.4.0", Image: "/images/dev.smolmachine", ImageName: "dev", BaseImage: "node:24-bookworm", Mounts: []config.Mount{
 				{Host: "/repo", Guest: "/workspace"}, {Host: "/data/profiles/private/pi", Guest: "/root"}, {Host: "/docs", Guest: "/mnt/docs", ReadOnly: true},
@@ -52,7 +52,7 @@ func loadedFleet(t *testing.T) fleetModel {
 func TestWatchListAndDetails(t *testing.T) {
 	m := loadedFleet(t)
 	view := ansi.Strip(m.View())
-	for _, value := range []string{"3 VMs · 2 projects", "Profile private", "Profile work", "repo · VM run-a", "Network: ask · 3 mounts", "Launch limits  2 vCPU", "Network mode  ask", "Port bindings  localhost:1455 → guest:1455 (TCP)", "host:53 → guest:53 (UDP)", "Forwarded environment  API_TOKEN, DEBUG", "/docs → /mnt/docs [ro]"} {
+	for _, value := range []string{"3 VMs · 2 projects", "Profile private", "Profile work", "repo · VM run-a", "Network: full · 3 mounts", "Launch limits  2 vCPU", "Network mode  full", "Outbound host allowlist  api.example.com", "Port bindings  localhost:1455 → guest:1455 (TCP)", "host:53 → guest:53 (UDP)", "Forwarded environment  API_TOKEN, DEBUG", "/docs → /mnt/docs [ro]"} {
 		if !strings.Contains(view, value) {
 			t.Errorf("missing %q in\n%s", value, view)
 		}

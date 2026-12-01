@@ -55,6 +55,7 @@ type Project struct {
 	EnvNames     []string `toml:"env,omitempty"`     // Host variable names only, never values.
 	Network      string   `toml:"network,omitempty"` // Empty/full skips approvals; all modes block private targets.
 	AllowPrivate []string `toml:"allow_private,omitempty"`
+	AllowHosts   []string `toml:"allow_hosts,omitempty"`
 }
 
 type Workspace struct {

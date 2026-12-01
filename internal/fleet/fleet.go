@@ -37,6 +37,7 @@ type Instance struct {
 	Agent, AgentVersion         string
 	Network                     string        // Launch label; empty for older machines.
 	EnvNames                    []string      // Launch label; nil if unknown, empty if none.
+	AllowHosts                  []string      // Exact DNS hosts configured at launch.
 	PortBindings                []PortBinding // Configured mappings; nil if unknown, empty if none.
 	CPUs, MemoryMiB             int
 	PID                         *int
@@ -163,9 +164,13 @@ func (s *Source) Load(ctx context.Context) (Snapshot, error) {
 		if network != "ask" && network != "full" {
 			network = ""
 		}
+		var allowHosts []string
+		if value := machine.Labels["agentnook.allow-hosts"]; value != "" {
+			allowHosts, _ = config.NormalizeAllowHosts(strings.Split(value, ","))
+		}
 		result.Instances = append(result.Instances, Instance{
 			Name: machine.Name, State: machine.State, Profile: profile, Image: image, Agent: agent, Project: project, Network: network,
-			EnvNames: launchEnvNames(machine.Labels), PortBindings: parsePortBindings(machine.PortMappings),
+			EnvNames: launchEnvNames(machine.Labels), AllowHosts: allowHosts, PortBindings: parsePortBindings(machine.PortMappings),
 			CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, PID: machine.PID,
 			StorageGiB: machine.StorageGiB, CreatedAt: created, Ephemeral: machine.Ephemeral || machine.Labels["agentnook.ephemeral"] == "true", Mounts: shares,
 			Activity: s.activitySample(machine.Name, shares, usedReaders),

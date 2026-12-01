@@ -188,9 +188,11 @@ func TestSourceAllWorkspacesHomeAndCatalogMetadata(t *testing.T) {
 		case "run-2":
 			machines[len(machines)-1].Labels["agentnook.network"] = "invalid"
 			machines[len(machines)-1].Labels["agentnook.env"] = "API_TOKEN=secret"
+			machines[len(machines)-1].Labels["agentnook.allow-hosts"] = "*"
 			machines[len(machines)-1].PortMappings = json.RawMessage(`{"unsupported":"schema"}`)
 		case "child":
 			machines[len(machines)-1].Labels["agentnook.env"] = ""
+			machines[len(machines)-1].Labels["agentnook.allow-hosts"] = "api.example.com,git.example.com"
 			machines[len(machines)-1].PortMappings = json.RawMessage(`[]`)
 			project += "/child"
 		case "parent":
@@ -226,6 +228,9 @@ func TestSourceAllWorkspacesHomeAndCatalogMetadata(t *testing.T) {
 	}
 	if empty, legacy, invalid := got.Instances[0].EnvNames, got.Instances[1].EnvNames, got.Instances[3].EnvNames; empty == nil || len(empty) != 0 || legacy != nil || invalid != nil || strings.Join(item.EnvNames, ",") != "API_TOKEN,DEBUG" {
 		t.Fatal("wrong launch environment metadata")
+	}
+	if hosts := got.Instances[0].AllowHosts; strings.Join(hosts, ",") != "api.example.com,git.example.com" || got.Instances[3].AllowHosts != nil {
+		t.Fatal("wrong launch allowlist metadata", hosts)
 	}
 	if item.Name != "run-1" || item.Network != "ask" || got.Instances[3].Network != "" || !item.Ephemeral || item.Image != options.Image || item.Profile != "work" || item.ImageName != "dev" || item.AgentVersion != "1.4.0" || item.BaseImage != "node:24-bookworm" || item.CPUs != 2 || item.MemoryMiB != 2048 || item.StorageGiB != nil || len(item.Mounts) != 3 || !item.Mounts[2].ReadOnly {
 		t.Fatalf("wrong snapshot: %+v", item)

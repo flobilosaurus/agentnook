@@ -36,16 +36,42 @@ Export the variables on the host before launching. If a variable is missing, lau
 
 **Forward only what you intend to share:** The agent and its child processes can read and pass on these values on every launch.
 
+## Restrict outbound access to specific hosts
+
+```sh
+nook --allow-host api.openai.com --allow-host api.github.com
+```
+
+Repeat `--allow-host` to replace the saved list for this project directory and agent.
+Subsequent launches reuse it. Names match exactly, not their subdomains.
+
+- **`full` (default):** smolvm filters DNS and permits the IP addresses of listed names.
+  `--clear-allow-hosts` restores unrestricted public egress.
+- **`ask`:** `nook --network ask --allow-host api.openai.com` automatically
+  approves TCP to the public IPs that the host resolves for the listed names at
+  launch. Other public TCP destinations still prompt in Watch. If DNS fails or
+  an address changes, an unmatched IP still prompts. `--clear-allow-hosts` turns
+  off automatic approvals. `--credential` is not supported in this mode.
+
+Both modes authorize IPs, not HTTP/TLS hostnames, ports or paths. Other
+services on the same allowed IP may also be reachable. The list can't be used
+with `--allow-private`; Host/LAN stays blocked. Image builds aren't subject to
+this launch policy.
+
 ## Bind API credentials without forwarding their values
 
 ```sh
 # Export OPENAI_API_KEY on the host first.
-nook --network full --credential 'openai=OPENAI_API_KEY@api.openai.com'
+nook --allow-host api.openai.com --credential 'openai=OPENAI_API_KEY@api.openai.com'
 ```
 
 Unlike `--env`, `--credential` gives the agent a placeholder. When the workload sends it in an HTTPS request header to a listed host, smolvm substitutes the real value on the host. The agent can still make authenticated requests with the key's permissions; use narrowly scoped keys and name only hosts you trust. Clients must trust smolvm's credential CA and support HTTP/1.1.
 
 Repeat `--credential` for multiple bindings. Bindings apply to this launch only; `--dry-run` shows the bindings, not the values. If a variable is already forwarded via `--env`, replace the forward list or use `--clear-env`. Credential bindings require `full` network mode (the default): `ask` is rejected, never silently changed. Explicit `--network full` saves that mode for the project and agent as usual. Host/LAN protection stays on by default.
+
+With an active host allowlist, list every credential host explicitly with
+`--allow-host`. Bindings don't add destinations to the list, and wildcard
+credential bindings aren't supported with an active list.
 
 For multiple hosts or the optional `:body` and `:set-header=HEADER` modifiers, see [smolvm's credential documentation](https://github.com/smol-machines/smolvm/blob/v1.36.1/docs/credential-substitution.md).
 
@@ -101,13 +127,13 @@ Open `nook watch` in a separate terminal. Watch covers all projects in the curre
 
 ### 1 VMs
 
-Running agent VMs, grouped by profile. Details show VM status and agent activity separately, along with launch limits, mounts, and the names of variables forwarded at launch, never their values. **Port bindings**, below **Network mode**, lists configured host-to-guest mappings, not whether a guest service is listening. Press `Enter` to open the audit for the selected VM.
+Running agent VMs, grouped by profile. Details show VM status and agent activity separately, along with launch limits, mounts, and the names of variables forwarded at launch, never their values. **Outbound host allowlist** shows the list configured at launch, if any. **Port bindings** lists configured host-to-guest mappings, not whether a guest service is listening. Press `Enter` to open the audit for the selected VM.
 
 ![Watch VMs tab: four sample VMs in two profiles, with the VM list on the left and details on the right](docs/screenshots/watch.png)
 
 ### 2 Approvals
 
-Pending TCP requests in `--network ask` mode and recent decisions. Select a request and press `a` to allow it once, `s` to allow that exact destination IP and port for the current VM run, or `d` to deny it. Unanswered requests are denied after 12 seconds. `nook network` opens this tab directly.
+Pending TCP requests in `--network ask` mode and recent manual decisions. Automatic host approvals appear in Audit instead. Select a request and press `a` to allow it once, `s` to allow that exact destination IP and port for the current VM run, or `d` to deny it. Unanswered requests are denied after 12 seconds. `nook network` opens this tab directly.
 
 ![Watch Approvals tab: two pending TCP requests and details for the selected request](docs/screenshots/network.png)
 

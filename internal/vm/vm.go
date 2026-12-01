@@ -46,8 +46,9 @@ func Args(project, agentDir string, options config.Options, adapter agents.Agent
 
 // Mediation is a host-only binding. Neither field is passed into the guest.
 type Mediation struct {
-	Address string
-	Token   string
+	Address    string
+	Token      string
+	AllowHosts []string // Host allowlist installed in the broker, not in smolvm.
 }
 
 type IO struct {

@@ -224,6 +224,9 @@ func (m *fleetModel) refreshDetails() {
 	add("Agent uptime", uptime)
 	add("Launch limits", fmt.Sprintf("%d vCPU · %d MiB RAM", vm.CPUs, vm.MemoryMiB))
 	add("Network mode", monitorKnown(vm.Network))
+	if len(vm.AllowHosts) > 0 {
+		add("Outbound host allowlist", monitorText(strings.Join(vm.AllowHosts, ", ")))
+	}
 	switch {
 	case vm.PortBindings == nil:
 		add("Port bindings", "unknown")
