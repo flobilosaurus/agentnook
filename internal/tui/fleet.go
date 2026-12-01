@@ -250,6 +250,11 @@ func (m *fleetModel) refreshDetails() {
 		env = monitorText(strings.Join(vm.EnvNames, ", "))
 	}
 	add("Forwarded environment", env)
+	workspace := "project mounted"
+	if vm.NoWorkspace {
+		workspace = "guest-only (no project mount)"
+	}
+	add("Workspace", workspace)
 	add("Mounts", fmt.Sprintf("%d", len(vm.Mounts)))
 	for _, mount := range vm.Mounts {
 		mode := "rw"

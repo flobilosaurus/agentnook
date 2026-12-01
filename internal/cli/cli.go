@@ -43,6 +43,7 @@ Commands:
 Everything after -- is passed unchanged to your agent.
 Example: nook -- --continue
 
+Use --no-workspace to keep project files out of the VM.
 Use --credential for host-held API keys, --allow-host to restrict outbound
 access, --env to forward variables, --mount to share directories, and
 --port to publish a VM TCP port.
@@ -63,6 +64,8 @@ Agent, profile and image:
   --images                 List managed images instead of launching (alias for nook images)
 
 Directory shares and environment:
+  --no-workspace           Save guest-only workspace mode; skip saved extra shares
+  --workspace              Restore the writable project mount and saved extra shares
   --mount HOST:GUEST[:ro]   Share a directory; add :ro for read-only access
   --clear-mounts           Clear saved extra directory shares
   --env NAME               Forward a variable exported on the host (name only)
@@ -191,6 +194,8 @@ func (a App) Run(args []string) int {
 	cpus := fs.Int("cpus", 0, "maximum vCPUs")
 	memory := fs.Int("mem", 0, "memory MiB")
 	storage := fs.Int("storage", 0, "disk GiB")
+	noWorkspace := fs.Bool("no-workspace", false, "save guest-only workspace mode")
+	directWorkspace := fs.Bool("workspace", false, "save direct workspace mode")
 	var mountValues []string
 	fs.Func("mount", "extra HOST:GUEST[:ro]", func(s string) error { mountValues = append(mountValues, s); return nil })
 	clearMounts := fs.Bool("clear-mounts", false, "remove saved mounts")
@@ -247,6 +252,9 @@ func (a App) Run(args []string) int {
 	}
 	if *selectImage && set["image"] {
 		return a.fail(2, errors.New("--select-image and --image cannot be combined"))
+	}
+	if set["no-workspace"] && set["workspace"] {
+		return a.fail(2, errors.New("--no-workspace and --workspace cannot be combined"))
 	}
 	if *clearMounts && set["mount"] {
 		return a.fail(2, errors.New("--mount and --clear-mounts cannot be combined"))
@@ -318,7 +326,7 @@ func (a App) Run(args []string) int {
 	if err != nil {
 		return a.fail(1, err)
 	}
-	if err := p.ValidateProject(project); err != nil {
+	if err := p.ValidateProfileMount(); err != nil {
 		return a.fail(1, err)
 	}
 	cfg, err := config.Load(p.ConfigFile())
@@ -357,6 +365,19 @@ func (a App) Run(args []string) int {
 		selected.VM = cfg.DefaultOptions(agent)
 	}
 	saved := selected
+	workspaceChanged := *noWorkspace || *directWorkspace
+	if workspaceChanged {
+		selected.NoWorkspace = *noWorkspace
+	}
+	projectMount := project
+	if selected.NoWorkspace {
+		projectMount = ""
+		if set["mount"] {
+			return a.fail(2, errors.New("--mount requires a direct workspace; use --workspace to re-enable host directory mounts"))
+		}
+	} else if err := p.ValidateProject(project); err != nil {
+		return a.fail(1, err)
+	}
 	if set["network"] {
 		selected.Network = *network
 	}
@@ -391,7 +412,12 @@ func (a App) Run(args []string) int {
 	} else if *clearMounts {
 		selected.Mounts = nil
 	}
-	if err := p.ValidateMounts(selected.Mounts, a.Agents.ReservedPaths()...); err != nil {
+	mounts := selected.Mounts
+	if selected.NoWorkspace {
+		mounts = nil
+	}
+	validateMounts := func() error { return p.ValidateMounts(mounts, a.Agents.ReservedPaths()...) }
+	if err := validateMounts(); err != nil {
 		return a.fail(2, err)
 	}
 	if set["allow-private"] {
@@ -536,12 +562,15 @@ func (a App) Run(args []string) int {
 		return a.fail(1, err)
 	}
 	if len(managedImage.Tools) > 0 {
-		if err := config.ValidateMounts(selected.Mounts, images.MiseDir); err != nil {
+		if err := config.ValidateMounts(mounts, images.MiseDir); err != nil {
 			return a.fail(2, err)
 		}
 	}
-	vmArgs := vm.Args(project, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, selected.Mounts...)
+	vmArgs := vm.Args(projectMount, p.AgentDir(selected.Profile, agent), selected.VM, adapter, a.Interactive(), pass, mounts...)
 	launchArgs := append([]string{"machine", "run"}, envForwardArgs(selected.EnvNames)...)
+	if selected.NoWorkspace {
+		launchArgs = append(launchArgs, "--label", "agentnook.no-workspace-project="+project)
+	}
 	for _, port := range ports {
 		launchArgs = append(launchArgs, "--port", port)
 	}
@@ -579,7 +608,11 @@ func (a App) Run(args []string) int {
 			(!set["allow-private"] && !*clearPrivate && !slices.Equal(latestSelection.AllowPrivate, saved.AllowPrivate)) {
 			return errors.New("saved network policy changed; retry launch")
 		}
-		if err := p.ValidateMounts(selected.Mounts, a.Agents.ReservedPaths()...); err != nil {
+		if (!workspaceChanged && latestSelection.NoWorkspace != saved.NoWorkspace) ||
+			(!set["mount"] && !*clearMounts && !slices.Equal(latestSelection.Mounts, saved.Mounts)) {
+			return errors.New("saved workspace or mounts changed; retry launch")
+		}
+		if err := validateMounts(); err != nil {
 			return err
 		}
 		latest, found := current.FindImage(managedImage.Name)
@@ -623,7 +656,10 @@ func (a App) Run(args []string) int {
 	for _, cidr := range selected.AllowPrivate {
 		fmt.Fprintf(a.Err, "Private-network exception: %s (all ports and transports; cloud metadata stays blocked)\n", cidr)
 	}
-	for _, mount := range selected.Mounts {
+	if selected.NoWorkspace {
+		fmt.Fprintln(a.Err, "Workspace: guest-only /workspace; project and extra directories are not mounted")
+	}
+	for _, mount := range mounts {
 		mode := "read-write"
 		if mount.ReadOnly {
 			mode = "read-only"

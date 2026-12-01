@@ -31,7 +31,8 @@ const maxOutput = 4 << 20
 // AgentVersion and BaseImage are catalog metadata, not observations inside the VM.
 type Instance struct {
 	Name, State, Profile, Image string
-	Project                     string // Exact workspace mount; never replaced by Git grouping.
+	Project                     string // Exact launch directory; never replaced by Git grouping.
+	NoWorkspace                 bool   // Observed guest-only workspace, no project bind mount.
 	Workspace                   Workspace
 	ImageName, BaseImage        string
 	Agent, AgentVersion         string
@@ -146,8 +147,17 @@ func (s *Source) Load(ctx context.Context) (Snapshot, error) {
 				}
 			}
 		}
-		if workspaces != 1 || profile == "" {
-			continue // Not an unambiguous agentnook instance of this scope/data home.
+		if profile == "" {
+			continue // Not an agentnook instance in this data home.
+		}
+		label, noWorkspace := machine.Labels["agentnook.no-workspace-project"]
+		if noWorkspace {
+			if workspaces != 0 || !filepath.IsAbs(label) || filepath.Clean(label) != label || unsafeText(label) {
+				continue // A label cannot override an observed mount or supply an invalid path.
+			}
+			project = label
+		} else if workspaces != 1 {
+			continue // Legacy direct instances must still have an unambiguous workspace mount.
 		}
 		if len(shares) != machine.MountCount {
 			return Snapshot{}, errors.New("smolvm mount count changed or verbose format is unsupported; retrying")
@@ -169,7 +179,7 @@ func (s *Source) Load(ctx context.Context) (Snapshot, error) {
 			allowHosts, _ = config.NormalizeAllowHosts(strings.Split(value, ","))
 		}
 		result.Instances = append(result.Instances, Instance{
-			Name: machine.Name, State: machine.State, Profile: profile, Image: image, Agent: agent, Project: project, Network: network,
+			Name: machine.Name, State: machine.State, Profile: profile, Image: image, Agent: agent, Project: project, NoWorkspace: noWorkspace, Network: network,
 			EnvNames: launchEnvNames(machine.Labels), AllowHosts: allowHosts, PortBindings: parsePortBindings(machine.PortMappings),
 			CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, PID: machine.PID,
 			StorageGiB: machine.StorageGiB, CreatedAt: created, Ephemeral: machine.Ephemeral || machine.Labels["agentnook.ephemeral"] == "true", Mounts: shares,

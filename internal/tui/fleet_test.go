@@ -32,7 +32,7 @@ func fleetSnapshot() fleet.Snapshot {
 			AgentVersion: "1.4.0", Image: "/images/dev.smolmachine", ImageName: "dev", BaseImage: "node:24-bookworm", Mounts: []config.Mount{
 				{Host: "/repo", Guest: "/workspace"}, {Host: "/data/profiles/private/pi", Guest: "/root"}, {Host: "/docs", Guest: "/mnt/docs", ReadOnly: true},
 			}},
-		{Name: "run-c", Project: "/elsewhere", Agent: "claude", Profile: "work", State: "unreachable", Network: "full", EnvNames: []string{}, PortBindings: []fleet.PortBinding{}, CPUs: 4, MemoryMiB: 4096},
+		{Name: "run-c", Project: "/elsewhere", NoWorkspace: true, Agent: "claude", Profile: "work", State: "unreachable", Network: "full", EnvNames: []string{}, PortBindings: []fleet.PortBinding{}, CPUs: 4, MemoryMiB: 4096},
 		{Name: "run-b", Project: "/repo", Agent: "pi", Profile: "private", State: "running"},
 	}}
 }
@@ -66,7 +66,7 @@ func TestWatchListAndDetails(t *testing.T) {
 			t.Fatal("not navigating visible order", m.instance())
 		}
 	}
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "Network mode  full") || !strings.Contains(view, "unreachable") || !strings.Contains(view, "Port bindings  none") || !strings.Contains(view, "Forwarded environment  none") || strings.Contains(view, "API_TOKEN") || strings.Contains(view, "/mnt/docs") {
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "Network mode  full") || !strings.Contains(view, "unreachable") || !strings.Contains(view, "Workspace  guest-only (no project mount)") || !strings.Contains(view, "Port bindings  none") || !strings.Contains(view, "Forwarded environment  none") || strings.Contains(view, "API_TOKEN") || strings.Contains(view, "/mnt/docs") {
 		t.Fatal(view)
 	}
 	m, _ = fleetUpdate(m, watchKey("k"))

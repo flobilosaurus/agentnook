@@ -61,12 +61,23 @@ func (p Paths) AgentDir(profile, agent string) string {
 	return filepath.Join(p.Root, "profiles", profile, agent)
 }
 
+// ValidateProfileMount checks the profile's host path even without a project mount.
+func (p Paths) ValidateProfileMount() error { return validateMountPath(p.Root) }
+
+func validateMountPath(path string) error {
+	if strings.ContainsAny(path, ":\x00\r\n") {
+		return fmt.Errorf("mount path %q contains an unsupported colon or control character", path)
+	}
+	return nil
+}
+
 // ValidateProject prevents a workspace mount from exposing other agentnook profiles.
 func (p Paths) ValidateProject(project string) error {
-	for _, path := range []string{p.Root, project} {
-		if strings.ContainsAny(path, ":\x00\r\n") {
-			return fmt.Errorf("mount path %q contains an unsupported colon or control character", path)
-		}
+	if err := p.ValidateProfileMount(); err != nil {
+		return err
+	}
+	if err := validateMountPath(project); err != nil {
+		return err
 	}
 	if contains(project, p.Root) || contains(p.Root, project) {
 		return fmt.Errorf("workspace and AGENTNOOK_HOME must not overlap: %s and %s", project, p.Root)

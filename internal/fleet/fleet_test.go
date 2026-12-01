@@ -237,6 +237,43 @@ func TestSourceAllWorkspacesHomeAndCatalogMetadata(t *testing.T) {
 	}
 }
 
+func TestSourceFindsGuestOnlyWorkspace(t *testing.T) {
+	f := setupSource(t)
+	var machines []machine
+	verbose := "NAME STATE CPUS MEMORY MOUNTS\n"
+	for _, tc := range []struct {
+		name, project, home string
+		direct              bool
+	}{
+		{"guest-only", f.project, f.source.Paths.Root, false},
+		{"conflicting-mount", f.project, f.source.Paths.Root, true},
+		{"foreign-profile", f.project, f.source.Paths.Root + "-foreign", false},
+		{"relative-label", "relative/path", f.source.Paths.Root, false},
+		{"unlabeled", "", f.source.Paths.Root, false},
+	} {
+		item := machine{Name: tc.name, State: "running", CPUs: 2, MemoryMiB: 2048, MountCount: 1}
+		if tc.project != "" {
+			item.Labels = map[string]string{"agentnook.no-workspace-project": tc.project}
+		}
+		verbose += tc.name + " running 2 2048 MiB 1\n  Mount: " + tc.home + "/profiles/work/pi -> /root\n"
+		if tc.direct {
+			item.MountCount++
+			verbose += "  Mount: " + tc.project + " -> /workspace\n"
+		}
+		machines = append(machines, item)
+	}
+	f.store(t, machines, verbose)
+	got, err := f.source.Load(context.Background())
+	if err != nil || len(got.Instances) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	item := got.Instances[0]
+	if item.Name != "guest-only" || !item.NoWorkspace || item.Project != f.project ||
+		item.Profile != "work" || len(item.Mounts) != 1 || item.Mounts[0].Guest != "/root" {
+		t.Fatalf("%+v", item)
+	}
+}
+
 func TestSourceReadOnlyUnknownMetadataErrorsAndRaces(t *testing.T) {
 	f := setupSource(t)
 	item := machine{Name: "run", State: "running", CPUs: 2, MemoryMiB: 2048, MountCount: 3}

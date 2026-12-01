@@ -52,6 +52,7 @@ type Project struct {
 	Profile      string   `toml:"profile"`
 	VM           Options  `toml:"vm"`
 	Mounts       []Mount  `toml:"mounts,omitempty"`
+	NoWorkspace  bool     `toml:"no_workspace,omitempty"`
 	EnvNames     []string `toml:"env,omitempty"`     // Host variable names only, never values.
 	Network      string   `toml:"network,omitempty"` // Empty/full skips approvals; all modes block private targets.
 	AllowPrivate []string `toml:"allow_private,omitempty"`

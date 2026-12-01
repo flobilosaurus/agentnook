@@ -16,6 +16,22 @@ curl -qfsS https://raw.githubusercontent.com/flobilosaurus/agentnook/main/instal
 
 Then run `nook` from your project directory.
 
+## Start without mounting your project
+
+```sh
+nook --no-workspace
+```
+
+The agent starts in a fresh, writable `/workspace` on the VM's own disk. The
+project and any saved extra directory shares aren't mounted. Files written
+there disappear when the VM exits. Your agent profile stays mounted, so
+logins, settings and skills still persist.
+
+This mode is saved per project directory and agent. Use `nook --workspace`
+to restore the writable project mount and saved extra shares. New `--mount`
+options require direct workspace mode. Use `--clear-mounts` if you want to
+remove saved shares rather than temporarily skip them.
+
 ## Publish TCP ports on the host
 
 ```sh
@@ -127,7 +143,7 @@ Open `nook watch` in a separate terminal. Watch covers all projects in the curre
 
 ### 1 VMs
 
-Running agent VMs, grouped by profile. Details show VM status and agent activity separately, along with launch limits, mounts, and the names of variables forwarded at launch, never their values. **Outbound host allowlist** shows the list configured at launch, if any. **Port bindings** lists configured host-to-guest mappings, not whether a guest service is listening. Press `Enter` to open the audit for the selected VM.
+Running agent VMs, grouped by profile. Details show VM status and agent activity separately, along with launch limits, mounts, and the names of variables forwarded at launch, never their values. **Workspace** tells you whether the project is mounted. **Outbound host allowlist** shows the list configured at launch, if any. **Port bindings** lists configured host-to-guest mappings, not whether a guest service is listening. Press `Enter` to open the audit for the selected VM.
 
 ![Watch VMs tab: four sample VMs in two profiles, with the VM list on the left and details on the right](docs/screenshots/watch.png)
 
