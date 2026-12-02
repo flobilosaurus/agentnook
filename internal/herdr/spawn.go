@@ -194,7 +194,7 @@ func (s *Spawner) checkTerminal(ctx context.Context) error {
 
 // Launch creates a fresh worktree, then hands off an interactive nook command.
 // A partial failure never deletes the worktree or its branch.
-func (s *Spawner) Launch(ctx context.Context, branch string, childArgs []string) error {
+func (s *Spawner) Launch(ctx context.Context, branch string, childArgs []string, input []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
 	defer cancel()
 	if err := s.checkTerminal(ctx); err != nil {
@@ -224,7 +224,7 @@ func (s *Spawner) Launch(ctx context.Context, branch string, childArgs []string)
 	if err := s.verifyCheckout(ctx, checkout, branch); err != nil {
 		return fmt.Errorf("worktree created, child not launched: %w", err)
 	}
-	if err := s.launchInteractive(ctx, checkout, pane, childArgs); err != nil {
+	if err := s.launchInteractive(ctx, checkout, pane, childArgs, input); err != nil {
 		return fmt.Errorf("worktree kept; could not confirm interactive launch: %w", err)
 	}
 	return nil
@@ -356,7 +356,7 @@ func (s *Spawner) verifyCheckout(ctx context.Context, checkout, branch string) e
 
 func shellWord(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 
-func (s *Spawner) launchInteractive(ctx context.Context, checkout, pane string, args []string) error {
+func (s *Spawner) launchInteractive(ctx context.Context, checkout, pane string, args []string, input []byte) error {
 	// Herdr TUI's pane.run submits a line to the interactive shell. Submit only
 	// a fixed command with a short, generated ASCII path. The guest task stays
 	// in the private launcher file, not in PTY input or Herdr's command parser.
@@ -365,8 +365,21 @@ func (s *Spawner) launchInteractive(ctx context.Context, checkout, pane string, 
 		return errors.New("could not prepare the child launcher")
 	}
 	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var inputDone <-chan error
+	words := []string{s.options.Nook}
+	if len(input) > 0 {
+		socket, done, closeInput, err := launchInput(ctx, s.options.DataRoot, dir, input)
+		if err != nil {
+			return err
+		}
+		defer closeInput()
+		inputDone = done
+		words = append(words, "--spawn-input", socket)
+	}
 	script := filepath.Join(dir, "launch")
-	words := append([]string{s.options.Nook}, args...)
+	words = append(words, args...)
 	for i := range words {
 		words[i] = shellWord(words[i])
 	}
@@ -378,8 +391,6 @@ func (s *Spawner) launchInteractive(ctx context.Context, checkout, pane string, 
 	if err := os.WriteFile(script, []byte(text), 0o600); err != nil {
 		return errors.New("could not write the child launcher")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	if s.tui != "" {
 		if _, err := s.run(ctx, s.tui, nil, "pane", "run", pane, "/bin/sh "+script); err != nil {
 			return errors.New("Herdr TUI did not accept the launch command")
@@ -403,6 +414,16 @@ func (s *Spawner) launchInteractive(ctx context.Context, checkout, pane string, 
 	defer ticker.Stop()
 	for {
 		if _, err := os.Stat(script); os.IsNotExist(err) {
+			if inputDone != nil {
+				select {
+				case err := <-inputDone:
+					if err != nil {
+						return errors.New("could not hand inherited grants to child")
+					}
+				case <-ctx.Done():
+					return errors.New("child did not receive inherited grants")
+				}
+			}
 			return nil
 		}
 		select {

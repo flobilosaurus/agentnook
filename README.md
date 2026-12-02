@@ -224,4 +224,15 @@ This requests a new branch at the parent's committed host `HEAD` at launch. Unco
 
 `--allow-spawn` is for this run only. It allows one request for a child; the child cannot spawn again. With a direct workspace, the parent's project mount becomes read-only, and writable extra shares are rejected. Only use this with a trusted host Git checkout: Herdr TUI uses host Git and can run configured checkout hooks. The VM gets a dedicated spawn socket, not Herdr's socket or a host shell.
 
-The child uses the same agent, image, profile, resource limits, network mode, and outbound host allowlist. It does not get the parent's extra mounts, forwarded environment variables, credential bindings, or private network exceptions. Its worktree is writable, but the shared Git metadata is not mounted: edit in the VM, commit from the host.
+The child uses the same agent, image, profile, resource limits, network mode, and outbound host allowlist. It does not inherit extra mounts, forwarded environment variables, or credential bindings by default. To opt in, repeat `--spawn-inherit` for the categories you want to share:
+
+```sh
+nook --workspace --allow-spawn \
+  --credential api=API_KEY@api.example.com --spawn-inherit credentials \
+  --env BUILD_TOKEN --spawn-inherit env \
+  --mount ../docs:/mnt/docs:ro --spawn-inherit mounts
+```
+
+Only the host can opt in, and only for the current launch. The child gets the parent's effective grants in the selected categories; they are not saved to the child's settings. Credential values stay host-side and keep their HTTPS binding. Forwarded environment values are readable by the child agent. Extra mounts stay read-only; a clone-mode parent has no active extra mounts to pass on. Private-network exceptions are never inherited.
+
+The child's worktree is writable, but the shared Git metadata is not mounted: edit in the VM, commit from the host.

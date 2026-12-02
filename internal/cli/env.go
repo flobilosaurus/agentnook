@@ -2,18 +2,17 @@ package cli
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/flobilosaurus/agentnook/internal/config"
 )
 
-func checkedEnvNames(names []string) ([]string, error) {
+func checkedEnvNames(names []string, lookup func(string) (string, bool)) ([]string, error) {
 	normalized, err := config.NormalizeEnvNames(names)
 	if err != nil {
 		return nil, fmt.Errorf("--env: %w", err)
 	}
 	for _, name := range normalized {
-		if _, ok := os.LookupEnv(name); !ok {
+		if _, ok := lookup(name); !ok {
 			return nil, fmt.Errorf("--env: %s is not exported on the host", name)
 		}
 	}

@@ -63,7 +63,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 	execute := []string{"machine", "exec", "--name", name}
 	source, cloneProject := "", ""
 	guestWorkspace := false
-	var envNames, credentialSpecs, hostPatterns, brokerHosts []string
+	var envNames, hostEnvNames, credentialSpecs, hostPatterns, brokerHosts []string
 	forwardedEnv := make(map[string]bool)
 	mediated := false
 	blockPrivate, privateExceptions := false, false
@@ -121,6 +121,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 				return 1
 			}
 			envNames = append(envNames, guest)
+			hostEnvNames = append(hostEnvNames, host)
 			forwardedEnv[guest], forwardedEnv[host] = true, true
 			execute = append(execute, arg, value)
 			continue
@@ -179,7 +180,8 @@ func Launch(binary string, args []string, streams IO) (code int) {
 		}
 	}
 	start := []string{"machine", "start", "--name", name}
-	var startEnv []string
+	credentialEnv := streams.hostEnv(credentialNames)
+	startEnv := credentialEnv
 	if mediated {
 		if privateExceptions {
 			fmt.Fprintln(streams.Err, "nook: private-network exceptions would bypass mediated approvals; refusing launch")
@@ -252,7 +254,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			}
 		}
 	}()
-	if code = session.Run(binary, create, quiet); code != 0 {
+	if code = session.run(binary, create, quiet, credentialEnv); code != 0 {
 		return code
 	}
 	if streams.Observe != nil {
@@ -276,5 +278,5 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			return 1
 		}
 	}
-	return session.Run(binary, execute, streams)
+	return session.run(binary, execute, streams, streams.hostEnv(hostEnvNames))
 }

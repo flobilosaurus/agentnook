@@ -68,9 +68,25 @@ type IO struct {
 	In        io.Reader
 	Out, Err  io.Writer
 	Mediation *Mediation
+	// HostValues supplies inherited values without changing the launcher's environment.
+	HostValues map[string][]byte
 	// Observe attaches a host-side audit collector after create, before start.
 	// Its finalizer runs after stop and before delete; stopped confirms quiescence.
 	Observe func(binary, machine string) (func(stopped bool) error, error)
+}
+
+// hostEnv overlays only the values needed by the specific smolvm command.
+func (s IO) hostEnv(names []string) []string {
+	var env []string
+	for _, name := range names {
+		if value, ok := s.HostValues[name]; ok {
+			if env == nil {
+				env = os.Environ()
+			}
+			env = append(env, name+"="+string(value))
+		}
+	}
+	return env
 }
 
 // Session handles signals across a multi-command lifecycle, including gaps

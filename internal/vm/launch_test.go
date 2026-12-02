@@ -147,6 +147,33 @@ exit 0
 	}
 }
 
+func TestLaunchInheritedValuesScopedToSmolvmOperations(t *testing.T) {
+	t.Setenv("VM_TEST_ENV", "ambient-env")
+	t.Setenv("VM_TEST_KEY", "ambient-key")
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "smolvm")
+	script := `#!/bin/sh
+case "$2" in
+	create|start)
+		[ "$VM_TEST_ENV" = ambient-env ] && [ "$VM_TEST_KEY" = inherited-key ];;
+	exec)
+		[ "$VM_TEST_ENV" = inherited-env ] && [ "$VM_TEST_KEY" = ambient-key ];;
+	delete)
+		[ "$VM_TEST_ENV" = ambient-env ] && [ "$VM_TEST_KEY" = ambient-key ];;
+	*) exit 7;;
+esac
+`
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"machine", "run", "--from", "/image.smolmachine",
+		"--credential", "api=VM_TEST_KEY@api.example.com", "--secret-env", "VM_TEST_ENV=VM_TEST_ENV", "--", "pi"}
+	streams := IO{HostValues: map[string][]byte{"VM_TEST_ENV": []byte("inherited-env"), "VM_TEST_KEY": []byte("inherited-key")}}
+	if got := Launch(binary, args, streams); got != 0 {
+		t.Fatal("wrong inherited subprocess environment:", got)
+	}
+}
+
 func TestFindMediatedRequiresVersionedProtocol(t *testing.T) {
 	for _, version := range []string{"1.33.0", "1.35.3", "1.35.4", "1.36.0", "1.36.1", "2.0.0"} {
 		dir := t.TempDir()

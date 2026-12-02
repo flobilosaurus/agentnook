@@ -69,6 +69,9 @@ Directory shares and environment:
   --workspace              Restore the writable project mount and saved extra shares
   --allow-spawn            Let this run start one interactive child in Herdr
                            (read-only project mount unless using --clone)
+  --spawn-inherit credentials|env|mounts
+                           Share selected host grants with the child for this run
+                           (repeatable; requires --allow-spawn; mounts stay read-only)
   --mount HOST:GUEST[:ro]   Share a directory; add :ro for read-only access
   --clear-mounts           Clear saved extra directory shares
   --env NAME               Forward a variable exported on the host (name only)
@@ -201,6 +204,9 @@ func (a App) Run(args []string) int {
 	cloneWorkspace := fs.Bool("clone", false, "save isolated Git checkout mode")
 	directWorkspace := fs.Bool("workspace", false, "save direct workspace mode")
 	allowSpawn := fs.Bool("allow-spawn", false, "allow one interactive child in Herdr for this run")
+	var inherit spawnInheritance
+	fs.Func("spawn-inherit", "host grants to inherit when spawning", inherit.add)
+	spawnInput := fs.String("spawn-input", "", "internal host-only child handoff socket")
 	var mountValues []string
 	fs.Func("mount", "extra HOST:GUEST[:ro]", func(s string) error { mountValues = append(mountValues, s); return nil })
 	clearMounts := fs.Bool("clear-mounts", false, "remove saved mounts")
@@ -273,6 +279,27 @@ func (a App) Run(args []string) int {
 	if *clearEnv && set["env"] {
 		return a.fail(2, errors.New("--env and --clear-env cannot be combined"))
 	}
+	if set["spawn-inherit"] && !*allowSpawn {
+		return a.fail(2, errors.New("--spawn-inherit requires --allow-spawn"))
+	}
+	var grants spawnGrants
+	childLaunch := set["spawn-input"]
+	lookupHostEnv := os.LookupEnv
+	if childLaunch {
+		if *spawnInput == "" || *allowSpawn || *dryRun || !*directWorkspace || !*clearEnv || !*clearMounts || set["credential"] {
+			return a.fail(2, errors.New("invalid internal spawn launch"))
+		}
+		var err error
+		grants, err = readSpawnGrants(*spawnInput)
+		if err != nil {
+			return a.fail(1, err)
+		}
+		lookupHostEnv = func(name string) (string, bool) {
+			value, ok := grants.Values[name]
+			return string(value), ok
+		}
+		credentialSpecs, envNames = grants.CredentialSpecs, grants.EnvNames
+	}
 	ports, err := vm.TCPPortBindings(portValues)
 	if err != nil {
 		return a.fail(2, err)
@@ -285,11 +312,11 @@ func (a App) Run(args []string) int {
 		return a.fail(2, errCredentialNetwork)
 	}
 	for _, name := range credentialNames {
-		if os.Getenv(name) == "" {
+		if value, _ := lookupHostEnv(name); value == "" {
 			return a.fail(2, fmt.Errorf("--credential: export a non-empty %s on the host", name))
 		}
 	}
-	envNames, err = checkedEnvNames(envNames)
+	envNames, err = checkedEnvNames(envNames, lookupHostEnv)
 	if err != nil {
 		return a.fail(2, err)
 	}
@@ -399,12 +426,12 @@ func (a App) Run(args []string) int {
 		return a.fail(2, errCredentialNetwork)
 	}
 	switch {
-	case set["env"]:
+	case set["env"] || childLaunch:
 		selected.EnvNames = envNames
 	case *clearEnv:
 		selected.EnvNames = nil
 	default:
-		selected.EnvNames, err = checkedEnvNames(saved.EnvNames)
+		selected.EnvNames, err = checkedEnvNames(saved.EnvNames, lookupHostEnv)
 		if err != nil {
 			return a.fail(2, fmt.Errorf("saved environment: %w (export it or run nook --clear-env)", err))
 		}
@@ -424,7 +451,7 @@ func (a App) Run(args []string) int {
 			selected.Mounts = append(selected.Mounts, mount)
 		}
 	} else if *clearMounts {
-		selected.Mounts = nil
+		selected.Mounts = grants.Mounts // Empty except for the internal child launch.
 	}
 	mounts := selected.Mounts
 	if selected.GuestOnlyWorkspace() {
@@ -434,8 +461,11 @@ func (a App) Run(args []string) int {
 	if err := validateMounts(); err != nil {
 		return a.fail(2, err)
 	}
-	if *allowSpawn && slices.ContainsFunc(mounts, func(m config.Mount) bool { return !m.ReadOnly }) {
-		return a.fail(2, errors.New("--allow-spawn cannot expose writable extra mounts; use :ro or --clear-mounts"))
+	if (*allowSpawn || childLaunch) && slices.ContainsFunc(mounts, func(m config.Mount) bool { return !m.ReadOnly }) {
+		if *allowSpawn {
+			return a.fail(2, errors.New("--allow-spawn cannot expose writable extra mounts; use :ro or --clear-mounts"))
+		}
+		return a.fail(2, errors.New("spawn cannot inherit writable extra mounts"))
 	}
 	if set["allow-private"] {
 		selected.AllowPrivate = privateCIDRs
@@ -626,7 +656,11 @@ func (a App) Run(args []string) int {
 	}
 	var spawnArgs func([]string) []string
 	if *allowSpawn {
-		broker, err := prepareSpawn(p, project, binary, adapter, managedImage.Name, selected, spawnTool)
+		input, err := inherit.capture(selected.EnvNames, mounts, credentialSpecs)
+		if err != nil {
+			return a.fail(1, fmt.Errorf("spawn inheritance: %w", err))
+		}
+		broker, err := prepareSpawn(p, project, binary, adapter, managedImage.Name, selected, spawnTool, input)
 		if err != nil {
 			return a.fail(1, fmt.Errorf("spawn: %w", err))
 		}
@@ -673,7 +707,11 @@ func (a App) Run(args []string) int {
 			w.Agents = make(map[string]config.Project)
 		}
 		w.Agent = agent
-		w.Agents[agent] = selected
+		persisted := selected
+		if childLaunch {
+			persisted.Mounts, persisted.EnvNames = nil, nil
+		}
+		w.Agents[agent] = persisted
 		current.Projects[project] = w
 		return nil
 	})
@@ -736,7 +774,7 @@ func (a App) Run(args []string) int {
 	if spawnArgs != nil {
 		vmArgs = spawnArgs(vmArgs)
 	}
-	streams := vm.IO{In: a.In, Out: out, Err: a.Err}
+	streams := vm.IO{In: a.In, Out: out, Err: a.Err, HostValues: grants.Values}
 	historyInfo := egress.Info{Project: project, Profile: selected.Profile, Agent: agent}
 	if selected.Network == "ask" {
 		broker, err := egress.Start(p.Root, historyInfo, selected.AllowHosts...)
