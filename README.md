@@ -202,7 +202,7 @@ Managed images, installed tools, and saved project assignments. Assignment detai
 
 ## Herdr
 
-When you run `nook` interactively in [Herdr TUI or Herdr Desktop](https://herdr.dev/), it reports the status of Pi, OpenCode v2, or Claude Code to that terminal: `idle`, `working`, or `blocked`. TUI uses the pane API; Desktop uses OSC 7501 on the host terminal and does not require the `herdr` CLI. Status is cleared when `nook` exits. Terminal titles use the host folder name instead of the guest workspace name when possible; the VM still works in `/workspace`. Set `AGENTNOOK_HERDR=0` to disable status forwarding and title translation.
+When you run `nook` interactively in [Herdr TUI or Herdr Desktop](https://herdr.dev/), it reports the status of Pi, OpenCode v2, or Claude Code to that terminal: `idle`, `working`, or `blocked`. TUI uses the pane API; Desktop uses OSC 7501 on the host terminal and does not require the `herdr` CLI. Status is cleared when `nook` exits. The agent keeps its usual icon in Desktop and gets a `[nook] <project>` label (for example, `[nook] bla` for `/tmp/bla`). Desktop uses the terminal title, so a manually named tab can override it. The VM still works in `/workspace`. Set `AGENTNOOK_HERDR=0` to disable status forwarding and the label.
 
 Herdr can notify you when a background terminal needs attention or finishes work.
 

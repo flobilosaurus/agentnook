@@ -16,9 +16,11 @@ func TestProjectTitles(t *testing.T) {
 	const untouched = "\x1b]8;;file:///workspace\x1b\\link\x1b]8;;\x1b\\" +
 		"\x1b]7501;state=working:app=pi\x1b\\\x1b[1m/workspace\x1b[0m\n" +
 		"\x1bPqdata\x1b]2;workspace\a\x1b\\" + // Embedded in DCS, not a title.
-		"\x1b]2;unrelated\x1b\\\x1b]2;workspace\x18" // Cancelled title.
-	const input = "\x1b]0;π - Fix issue - workspace\a\x1b]2;/workspace/subdir\x1b\\" + untouched + "\x1b]2;/workspace"
-	const want = "\x1b]0;π - Fix issue - café repo\a\x1b]2;café repo/subdir\x1b\\" + untouched + "\x1b]2;/workspace"
+		"\x1b]2;workspace\x18" // Cancelled title.
+	const input = "\x1b]0;π - Fix issue - workspace\a\x1b]2;/workspace/subdir\x1b\\" +
+		"\x1b]2;Claude session\a\x1b]2;[nook] café repo - already marked\a" + untouched + "\x1b]2;/workspace"
+	const want = "\x1b]0;[nook] café repo - Fix issue\a\x1b]2;[nook] café repo/subdir\x1b\\" +
+		"\x1b]2;[nook] café repo - Claude session\a\x1b]2;[nook] café repo - already marked\a" + untouched + "\x1b]2;/workspace"
 	for size := 1; size <= len(input); size++ {
 		var out bytes.Buffer
 		w := ProjectTitles(&out, "/parent/café repo")
@@ -34,6 +36,17 @@ func TestProjectTitles(t *testing.T) {
 	}
 }
 
+func TestInitialProjectTitle(t *testing.T) {
+	var out bytes.Buffer
+	w := ProjectTitles(&out, "/parent/workspace")
+	if err := w.SetInitialTitle(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "\x1b]2;[nook] workspace\x1b\\"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestProjectTitlesPassThroughOversizedSequence(t *testing.T) {
 	var out bytes.Buffer
 	w := ProjectTitles(&out, "/parent/repo")
@@ -41,7 +54,7 @@ func TestProjectTitlesPassThroughOversizedSequence(t *testing.T) {
 	if _, err := w.Write([]byte(oversized + "\x1b]2;workspace\a")); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := out.String(), oversized+"\x1b]2;repo\a"; got != want {
+	if got, want := out.String(), oversized+"\x1b]2;[nook] repo\a"; got != want {
 		t.Fatal("oversized title changed or next title not translated")
 	}
 }
@@ -96,14 +109,14 @@ func TestProjectTitlesWaitForNonblockingStdout(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasSuffix(<-drained, []byte("\x1b]2;repo\a")) {
+	if !bytes.HasSuffix(<-drained, []byte("\x1b]2;[nook] repo\a")) {
 		t.Fatal("translated title did not reach stdout")
 	}
 }
 
 func TestProjectTitlesSkipUnsafeFolderNames(t *testing.T) {
-	for _, path := range []string{"/parent/workspace", "/parent/name\x1b", "/parent/name\u009d", "/parent/name\xff"} {
-		if ProjectTitles(&bytes.Buffer{}, path) != nil {
+	for _, path := range []string{"/parent/name\x1b", "/parent/name\u009d", "/parent/name\xff"} {
+		if projectTitle(path) != "" || ProjectTitles(&bytes.Buffer{}, path) != nil {
 			t.Errorf("wrapped output for %q", path)
 		}
 	}

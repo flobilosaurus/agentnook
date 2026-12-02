@@ -16,22 +16,35 @@ import (
 
 const maxTitleBytes = 4096
 
-// ProjectTitles translates guest workspace names in terminal titles. It keeps
-// the original escape bytes and leaves normal output and other sequences alone.
+func projectTitle(project string) string {
+	name := filepath.Base(project)
+	if !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return ""
+	}
+	return "[nook] " + name
+}
+
+// ProjectTitles marks guest terminal titles with the host project label.
+// It keeps the original escape bytes and leaves other output alone.
 // The caller must flush after the VM's last write. A nil result needs no wrapper.
 func ProjectTitles(out io.Writer, project string) *titleWriter {
-	name := filepath.Base(project)
-	if out == nil || name == "workspace" || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+	title := projectTitle(project)
+	if out == nil || title == "" {
 		return nil
 	}
-	return &titleWriter{out: out, name: name, parser: ansi.NewParser(16, 64)}
+	return &titleWriter{out: out, title: title, parser: ansi.NewParser(16, 64)}
 }
 
 type titleWriter struct {
 	out     io.Writer
-	name    string
+	title   string
 	parser  *ansi.Parser
 	pending []byte
+}
+
+// SetInitialTitle covers agents that do not set a title on startup.
+func (w *titleWriter) SetInitialTitle() error {
+	return w.write([]byte("\x1b]2;" + w.title + "\x1b\\"))
 }
 
 func (w *titleWriter) Write(p []byte) (int, error) {
@@ -87,16 +100,21 @@ func (w *titleWriter) Write(p []byte) (int, error) {
 }
 
 func (w *titleWriter) translate(title string) string {
+	title = strings.TrimSpace(title)
 	switch {
-	case title == "workspace" || title == "/workspace":
-		return w.name
+	case title == "" || title == "workspace" || title == "/workspace":
+		return w.title
 	case strings.HasPrefix(title, "/workspace/"):
-		return w.name + strings.TrimPrefix(title, "/workspace")
-	case strings.HasSuffix(title, " - workspace"): // Pi retains its agent and optional session name.
-		return strings.TrimSuffix(title, "workspace") + w.name
-	default:
+		return w.title + strings.TrimPrefix(title, "/workspace")
+	case title == w.title || strings.HasPrefix(title, w.title+" - ") || strings.HasPrefix(title, w.title+"/"):
 		return title
 	}
+	title = strings.TrimSuffix(title, " - workspace")
+	// Pi's icon identifies the agent; keep only its optional session name.
+	if title == "π" {
+		return w.title
+	}
+	return w.title + " - " + strings.TrimPrefix(title, "π - ")
 }
 
 func (w *titleWriter) Flush() error {

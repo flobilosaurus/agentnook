@@ -767,12 +767,13 @@ func (a App) Run(args []string) int {
 	} else if launch != nil {
 		defer launch.Close()
 		vmArgs = launch.Args(vmArgs)
-		bridge, err := herdr.Prepare(launch, adapter.Spec().Name, a.Out)
+		bridge, err := herdr.Prepare(launch, adapter.Spec().Name, project, a.Out)
 		if err != nil {
 			fmt.Fprintln(a.Err, "nook: Herdr reporting unavailable; telemetry remains enabled.")
 		} else if bridge != nil {
 			defer bridge.Close()
 			if titles := herdr.ProjectTitles(out, project); titles != nil {
+				_ = titles.SetInitialTitle()
 				out = titles
 				defer titles.Flush()
 			}

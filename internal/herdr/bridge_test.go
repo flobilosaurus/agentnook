@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -54,7 +55,7 @@ func prepare(t *testing.T) *testBridge {
 		t.Fatalf("telemetry: %v", err)
 	}
 	t.Cleanup(l.Close)
-	b, err := Prepare(l, "pi", nil)
+	b, err := Prepare(l, "pi", "/tmp/bla", nil)
 	if err != nil || b == nil {
 		t.Fatalf("Herdr: %v", err)
 	}
@@ -89,11 +90,11 @@ func TestActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	if b, err := Prepare(nil, "pi", nil); b != nil || err != nil {
+	if b, err := Prepare(nil, "pi", "/tmp/bla", nil); b != nil || err != nil {
 		t.Fatal("activated without telemetry")
 	}
 	t.Setenv("AGENTNOOK_HERDR", "0")
-	if b, err := Prepare(l, "pi", nil); b != nil || err != nil {
+	if b, err := Prepare(l, "pi", "/tmp/bla", nil); b != nil || err != nil {
 		t.Fatal("ignored AGENTNOOK_HERDR")
 	}
 	t.Setenv("AGENTNOOK_HERDR", "")
@@ -106,7 +107,7 @@ func TestActivation(t *testing.T) {
 	for _, key := range []string{"HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"} {
 		old := os.Getenv(key)
 		t.Setenv(key, "")
-		if b, err := Prepare(l, "pi", nil); b != nil || err != nil {
+		if b, err := Prepare(l, "pi", "/tmp/bla", nil); b != nil || err != nil {
 			t.Fatalf("activated without %s", key)
 		}
 		t.Setenv(key, old)
@@ -123,7 +124,7 @@ func TestDesktopStatusAndCleanup(t *testing.T) {
 	var out bytes.Buffer
 	// In a nested TUI pane, status belongs to the inner pane, not Desktop.
 	t.Setenv("HC_TERMINAL_ID", "t7")
-	if b, err := Prepare(l, "pi", &out); err != nil || b == nil || b.terminal != nil {
+	if b, err := Prepare(l, "pi", "/tmp/bla", &out); err != nil || b == nil || b.terminal != nil {
 		t.Fatalf("expected TUI backend, got %v: %v", b, err)
 	} else {
 		b.Close()
@@ -132,11 +133,11 @@ func TestDesktopStatusAndCleanup(t *testing.T) {
 	t.Setenv("HERDR_ENV", "")
 	t.Setenv("PATH", t.TempDir()) // Desktop needs no host CLI or socket.
 	t.Setenv("AGENTNOOK_HERDR", "0")
-	if b, err := Prepare(l, "pi", &out); b != nil || err != nil {
+	if b, err := Prepare(l, "pi", "/tmp/bla", &out); b != nil || err != nil {
 		t.Fatal("Desktop ignored opt-out")
 	}
 	t.Setenv("AGENTNOOK_HERDR", "1")
-	b, err := Prepare(l, "pi", &out)
+	b, err := Prepare(l, "pi", "/tmp/bla", &out)
 	if err != nil || b == nil {
 		t.Fatalf("Desktop: %v", err)
 	}
@@ -175,7 +176,7 @@ func TestDesktopRejectsInvalidAgentName(t *testing.T) {
 	defer l.Close()
 	var out bytes.Buffer
 	for _, name := range []string{"", "pi:state=clear", "pi\x1b\\"} {
-		if b, err := Prepare(l, name, &out); b != nil || err == nil {
+		if b, err := Prepare(l, name, "/tmp/bla", &out); b != nil || err == nil {
 			t.Fatalf("accepted invalid agent name %q", name)
 		}
 	}
@@ -189,12 +190,12 @@ func TestPrepareFailureDoesNotRemoveTelemetry(t *testing.T) {
 	}
 	defer l.Close()
 	t.Setenv("HERDR_PANE_ID", "--help\n")
-	if b, err := Prepare(l, "pi", nil); b != nil || err == nil {
+	if b, err := Prepare(l, "pi", "/tmp/bla", nil); b != nil || err == nil {
 		t.Fatal("accepted invalid pane")
 	}
 	t.Setenv("HERDR_PANE_ID", "host:p1")
 	t.Setenv("PATH", t.TempDir())
-	if b, err := Prepare(l, "pi", nil); b != nil || err == nil {
+	if b, err := Prepare(l, "pi", "/tmp/bla", nil); b != nil || err == nil {
 		t.Fatal("accepted missing CLI")
 	}
 	if _, err := os.Stat(l.Dir()); err != nil {
@@ -255,10 +256,13 @@ func TestHeartbeatReplayRecoveryAndRelease(t *testing.T) {
 	if !reflect.DeepEqual(states, []string{"working", "unknown", "blocked", "idle"}) {
 		t.Fatal(states)
 	}
-	if value(calls[0], "--token") != "agentnook_run_id="+b.runID || value(calls[0], "--ttl-ms") != "5000" {
+	if value(calls[0], "--token") != "agentnook_run_id="+b.runID || value(calls[0], "--ttl-ms") != "5000" ||
+		value(calls[0], "--display-agent") != "[nook] bla" {
 		t.Fatal(calls[0])
 	}
-	if calls[len(calls)-2][1] != "report-metadata" || value(calls[len(calls)-2], "--clear-token") != "agentnook_run_id" || calls[len(calls)-1][1] != "release-agent" {
+	clear := calls[len(calls)-2]
+	if clear[1] != "report-metadata" || value(clear, "--clear-token") != "agentnook_run_id" ||
+		!slices.Contains(clear, "--clear-display-agent") || calls[len(calls)-1][1] != "release-agent" {
 		t.Fatal("missing cleanup", calls)
 	}
 }

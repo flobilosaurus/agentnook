@@ -75,7 +75,7 @@ func TestHerdrLaunchReportsAndCleansUpOnVMFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"--source agentnook", "--agent pi", "--state working", "agentnook_session_id=guest-session", "--clear-token agentnook_session_id", "release-agent test:p1"} {
+	for _, text := range []string{"--source agentnook", "--agent pi", "--state working", "--display-agent [nook] " + filepath.Base(f.project), "agentnook_session_id=guest-session", "--clear-token agentnook_session_id", "--clear-display-agent", "release-agent test:p1"} {
 		if !strings.Contains(string(data), text) {
 			t.Fatalf("missing %q: %s", text, data)
 		}
@@ -106,7 +106,8 @@ func TestHerdrProjectTitleKeepsWorkspaceMount(t *testing.T) {
 		return 0
 	}
 	f.run(t, 0, "--profile", "work")
-	if got, want := f.out.String(), "\x1b]0;π - "+filepath.Base(f.project)+"\a"; got != want {
+	title := "[nook] " + filepath.Base(f.project)
+	if got, want := f.out.String(), "\x1b]2;"+title+"\x1b\\\x1b]0;"+title+"\a"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 	t.Setenv("AGENTNOOK_HERDR", "0")

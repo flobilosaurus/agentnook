@@ -98,7 +98,7 @@ const piHerdrProbe = `export default function (pi) {
 
 // OpenCode and Claude don't put their working directory in the startup title.
 // Run the real agent with a test-only guest shim that emits a deterministic
-// title on the same terminal after startup. Pi needs no shim.
+// session title on the same terminal after startup. Pi needs no shim.
 func (f realVMFixture) withHerdrTitleProbe(t *testing.T, agent string) realVMFixture {
 	t.Helper()
 	bin := filepath.Join(f.workspace, "title-probe-bin")
@@ -327,9 +327,10 @@ func (s herdrSession) expectStatus(t *testing.T, agent, want string) {
 		var info struct {
 			Result struct {
 				Pane struct {
-					Agent  string
-					State  string `json:"agent_status"`
-					Tokens map[string]string
+					Agent        string
+					State        string `json:"agent_status"`
+					DisplayAgent string `json:"display_agent"`
+					Tokens       map[string]string
 				}
 			}
 		}
@@ -337,16 +338,20 @@ func (s herdrSession) expectStatus(t *testing.T, agent, want string) {
 		pane := info.Result.Pane
 		run, session := pane.Tokens["agentnook_run_id"], pane.Tokens["agentnook_session_id"]
 		if want == "" {
-			return pane.Agent == "" && pane.State == "unknown" && run == "" && session == "", fmt.Sprintf("%+v", pane)
+			return pane.Agent == "" && pane.State == "unknown" && pane.DisplayAgent == "" && run == "" && session == "", fmt.Sprintf("%+v", pane)
 		}
-		return pane.Agent == agent && pane.State == want && run != "" && session != "", fmt.Sprintf("%+v", pane)
+		return pane.Agent == agent && pane.State == want && pane.DisplayAgent == "[nook] "+filepath.Base(s.workspace) &&
+			run != "" && session != "", fmt.Sprintf("%+v", pane)
 	})
 }
 
 func (s herdrSession) expectProjectTitle(t *testing.T, agent string) {
 	t.Helper()
-	want := " - " + filepath.Base(s.workspace)
-	s.await(t, "Herdr terminal title ending in "+want, 10*time.Second, func() (bool, string) {
+	want := "[nook] " + filepath.Base(s.workspace)
+	if agent != "pi" {
+		want += " - nook-title-probe"
+	}
+	s.await(t, "Herdr terminal title "+want, 10*time.Second, func() (bool, string) {
 		var title string
 		if s.desktop {
 			var info struct{ Title string }
@@ -363,10 +368,7 @@ func (s herdrSession) expectProjectTitle(t *testing.T, agent string) {
 			s.decode(t, &info, "pane", "get", s.id)
 			title = info.Result.Pane.TerminalTitle
 		}
-		if agent == "pi" {
-			return strings.HasSuffix(title, want), title
-		}
-		return title == "nook-title-probe"+want, title
+		return title == want, title
 	})
 }
 
