@@ -19,6 +19,22 @@ func checkedEnvNames(names []string, lookup func(string) (string, bool)) ([]stri
 	return normalized, nil
 }
 
+func checkedCredentialNames(specs []string, network string, lookup func(string) (string, bool)) ([]string, error) {
+	names, err := config.CredentialEnvNames(specs)
+	if err != nil {
+		return nil, err
+	}
+	if len(names) > 0 && network == "ask" {
+		return nil, errCredentialNetwork
+	}
+	for _, name := range names {
+		if value, _ := lookup(name); value == "" {
+			return nil, fmt.Errorf("--credential: export a non-empty %s on the host", name)
+		}
+	}
+	return names, nil
+}
+
 // envForwardArgs builds references, never copying values into the launch plan.
 func envForwardArgs(names []string) []string {
 	var args []string

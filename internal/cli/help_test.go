@@ -43,7 +43,7 @@ func TestFullHelpListsLaunchOptionsAndLinksToSubcommandHelp(t *testing.T) {
 			for _, want := range []string{
 				"--select", "--agent NAME", "--profile NAME", "--image NAME", "--select-image", "--agent-version VERSION", "--images",
 				"--no-workspace", "--workspace ", "--clone ", "--mount HOST:GUEST[:ro]", "--clear-mounts", "--env NAME", "--clear-env", "Only env names are saved",
-				"--network ask|full", "--allow-private CIDR", "--clear-allow-private",
+				"--network ask|full", "--allow-private CIDR", "--clear-allow-private", "--credential NAME=ENV_VAR@HOST", "--clear-credentials",
 				"--cpus N", "--mem MiB", "--storage GiB", "--dry-run", "--version", "--help-all",
 				"nook images --help", "nook watch --help", "nook network --help",
 			} {

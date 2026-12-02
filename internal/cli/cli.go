@@ -95,8 +95,9 @@ Network:
   Outbound access to Host/LAN stays blocked by default in both modes. full skips
   TCP approvals; ask needs the Approvals tab in a separate nook watch terminal.
   --credential NAME=ENV_VAR@HOST[,HOST...][:body][:set-header=HEADER]
-                           Bind a host secret to HTTPS hosts (repeatable; full only;
-                           not saved). The agent gets a placeholder, not the value.
+                           Replace saved HTTPS bindings (repeatable; full only).
+                           Only specs are saved; secret values stay on the host.
+  --clear-credentials      Clear saved HTTPS credential bindings
 
 VM resources:
   --cpus N                 Maximum vCPUs (default: 2)
@@ -218,6 +219,7 @@ func (a App) Run(args []string) int {
 	fs.Func("port", "publish TCP HOST:GUEST on host loopback for this run", func(s string) error { portValues = append(portValues, s); return nil })
 	var credentialSpecs []string
 	fs.Func("credential", "host HTTPS credential binding", func(s string) error { credentialSpecs = append(credentialSpecs, s); return nil })
+	clearCredentials := fs.Bool("clear-credentials", false, "remove saved HTTPS credential bindings")
 	var hostValues []string
 	fs.Func("allow-host", "exact outbound DNS hostname", func(s string) error { hostValues = append(hostValues, s); return nil })
 	clearHosts := fs.Bool("clear-allow-hosts", false, "clear saved outbound host allowlist")
@@ -279,6 +281,9 @@ func (a App) Run(args []string) int {
 	if *clearEnv && set["env"] {
 		return a.fail(2, errors.New("--env and --clear-env cannot be combined"))
 	}
+	if *clearCredentials && set["credential"] {
+		return a.fail(2, errors.New("--credential and --clear-credentials cannot be combined"))
+	}
 	if set["spawn-inherit"] && !*allowSpawn {
 		return a.fail(2, errors.New("--spawn-inherit requires --allow-spawn"))
 	}
@@ -286,7 +291,8 @@ func (a App) Run(args []string) int {
 	childLaunch := set["spawn-input"]
 	lookupHostEnv := os.LookupEnv
 	if childLaunch {
-		if *spawnInput == "" || *allowSpawn || *dryRun || !*directWorkspace || !*clearEnv || !*clearMounts || set["credential"] {
+		if *spawnInput == "" || *allowSpawn || *dryRun || !*directWorkspace ||
+			!*clearEnv || !*clearMounts || !*clearCredentials || set["credential"] {
 			return a.fail(2, errors.New("invalid internal spawn launch"))
 		}
 		var err error
@@ -304,17 +310,9 @@ func (a App) Run(args []string) int {
 	if err != nil {
 		return a.fail(2, err)
 	}
-	credentialNames, err := vm.CredentialEnvNames(credentialSpecs)
+	credentialNames, err := checkedCredentialNames(credentialSpecs, *network, lookupHostEnv)
 	if err != nil {
 		return a.fail(2, err)
-	}
-	if len(credentialNames) > 0 && *network == "ask" {
-		return a.fail(2, errCredentialNetwork)
-	}
-	for _, name := range credentialNames {
-		if value, _ := lookupHostEnv(name); value == "" {
-			return a.fail(2, fmt.Errorf("--credential: export a non-empty %s on the host", name))
-		}
 	}
 	envNames, err = checkedEnvNames(envNames, lookupHostEnv)
 	if err != nil {
@@ -422,9 +420,17 @@ func (a App) Run(args []string) int {
 	if set["network"] {
 		selected.Network = *network
 	}
-	if len(credentialNames) > 0 && selected.Network == "ask" {
+	reuseCredentials := !set["credential"] && !*clearCredentials
+	if reuseCredentials {
+		credentialSpecs = saved.CredentialSpecs
+		credentialNames, err = checkedCredentialNames(credentialSpecs, selected.Network, lookupHostEnv)
+		if err != nil {
+			return a.fail(2, fmt.Errorf("saved credentials: %w (or run nook --clear-credentials)", err))
+		}
+	} else if len(credentialNames) > 0 && selected.Network == "ask" {
 		return a.fail(2, errCredentialNetwork)
 	}
+	selected.CredentialSpecs = credentialSpecs
 	switch {
 	case set["env"] || childLaunch:
 		selected.EnvNames = envNames
@@ -438,7 +444,7 @@ func (a App) Run(args []string) int {
 	}
 	for _, name := range credentialNames {
 		if slices.Contains(selected.EnvNames, name) {
-			return a.fail(2, fmt.Errorf("--credential: %s is also forwarded by --env; remove that forward or use --clear-env", name))
+			return a.fail(2, fmt.Errorf("--credential: %s is also forwarded by --env; use --clear-env or --clear-credentials", name))
 		}
 	}
 	if set["mount"] {
@@ -480,7 +486,7 @@ func (a App) Run(args []string) int {
 	if err := selected.ValidateNetwork(); err != nil {
 		return a.fail(2, err)
 	}
-	if err := vm.ValidateCredentialHosts(credentialSpecs, selected.AllowHosts); err != nil {
+	if err := config.ValidateCredentialHosts(credentialSpecs, selected.AllowHosts); err != nil {
 		return a.fail(2, err)
 	}
 	applyResources := func() {
@@ -673,6 +679,9 @@ func (a App) Run(args []string) int {
 		if !set["env"] && !*clearEnv && !slices.Equal(latestSelection.EnvNames, saved.EnvNames) {
 			return errors.New("saved environment forwards changed; retry launch")
 		}
+		if reuseCredentials && !slices.Equal(latestSelection.CredentialSpecs, saved.CredentialSpecs) {
+			return errors.New("saved credential bindings changed; retry launch")
+		}
 		if (!set["network"] && latestSelection.Network != saved.Network) ||
 			(!set["allow-host"] && !*clearHosts && !slices.Equal(latestSelection.AllowHosts, saved.AllowHosts)) ||
 			(!set["allow-private"] && !*clearPrivate && !slices.Equal(latestSelection.AllowPrivate, saved.AllowPrivate)) {
@@ -709,7 +718,7 @@ func (a App) Run(args []string) int {
 		w.Agent = agent
 		persisted := selected
 		if childLaunch {
-			persisted.Mounts, persisted.EnvNames = nil, nil
+			persisted.Mounts, persisted.EnvNames, persisted.CredentialSpecs = nil, nil, nil
 		}
 		w.Agents[agent] = persisted
 		current.Projects[project] = w

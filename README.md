@@ -114,7 +114,9 @@ nook --allow-host api.openai.com --credential 'openai=OPENAI_API_KEY@api.openai.
 
 Unlike `--env`, `--credential` gives the agent a placeholder. When the workload sends it in an HTTPS request header to a listed host, smolvm substitutes the real value on the host. The agent can still make authenticated requests with the key's permissions; use narrowly scoped keys and name only hosts you trust. Clients must trust smolvm's credential CA and support HTTP/1.1.
 
-Repeat `--credential` for multiple bindings. Bindings apply to this launch only; `--dry-run` shows the bindings, not the values. If a variable is already forwarded via `--env`, replace the forward list or use `--clear-env`. Credential bindings require `full` network mode (the default): `ask` is rejected, never silently changed. Explicit `--network full` saves that mode for the project and agent as usual. Host/LAN protection stays on by default.
+Repeat `--credential` to replace the saved binding list for this project directory and agent. `config.toml` stores the binding names, environment variable names, target hosts, and modifiers, never the secret values. Later launches reuse the bindings and read current values from the host. A missing or empty value blocks launch. Use `nook --clear-credentials` to remove the saved list. `--dry-run` shows bindings, not values, and saves nothing.
+
+If a bound variable is already forwarded via `--env`, replace the forward list or use `--clear-env`. Credential bindings require `full` network mode (the default). To switch to `ask` with saved bindings, use `nook --network ask --clear-credentials`. Host/LAN protection stays on by default.
 
 With an active host allowlist, list every credential host explicitly with
 `--allow-host`. Bindings don't add destinations to the list, and wildcard
@@ -233,6 +235,6 @@ nook --workspace --allow-spawn \
   --mount ../docs:/mnt/docs:ro --spawn-inherit mounts
 ```
 
-Only the host can opt in, and only for the current launch. The child gets the parent's effective grants in the selected categories; they are not saved to the child's settings. Credential values stay host-side and keep their HTTPS binding. Forwarded environment values are readable by the child agent. Extra mounts stay read-only; a clone-mode parent has no active extra mounts to pass on. Private-network exceptions are never inherited.
+Only the host can opt in, and only for the current launch. The child gets the parent's effective grants in the selected categories; they are not saved to the child's settings. Saved credential bindings for the child worktree are cleared rather than reused. Credential values stay host-side and keep their HTTPS binding. Forwarded environment values are readable by the child agent. Extra mounts stay read-only; a clone-mode parent has no active extra mounts to pass on. Private-network exceptions are never inherited.
 
 The child's worktree is writable, but the shared Git metadata is not mounted: edit in the VM, commit from the host.

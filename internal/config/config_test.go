@@ -187,6 +187,13 @@ func TestSaveRejectsInvalidMappings(t *testing.T) {
 		func(c *Config) { w := testWorkspace("work", testOptions()); w.Agent = "claude"; c.Projects["/p"] = w },
 		func(c *Config) {
 			w := testWorkspace("work", testOptions())
+			p := w.Agents["pi"]
+			p.CredentialSpecs = []string{"api=not-a-variable!@api.example.com"}
+			w.Agents["pi"] = p
+			c.Projects["/p"] = w
+		},
+		func(c *Config) {
+			w := testWorkspace("work", testOptions())
 			w.Agents["claude"] = w.Agents["pi"]
 			c.Projects["/p"] = w
 		},

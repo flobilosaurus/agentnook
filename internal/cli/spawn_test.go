@@ -118,7 +118,9 @@ func TestChildLaunchUsesInheritedGrantsWithoutSaving(t *testing.T) {
 	t.Setenv("NOOK_TEST_ENV", "inherited env")
 	t.Setenv("NOOK_TEST_API_KEY", "inherited credential")
 	t.Setenv("NOOK_TEST_OLD_ENV", "stale")
-	f.run(t, 0, "--env", "NOOK_TEST_OLD_ENV", "--mount", ".:/stale")
+	t.Setenv("NOOK_TEST_OLD_KEY", "stale credential")
+	f.run(t, 0, "--env", "NOOK_TEST_OLD_ENV", "--mount", ".:/stale",
+		"--credential", "stale=NOOK_TEST_OLD_KEY@stale.example.com")
 	mount := config.Mount{Host: filepath.Join(f.root, "extra with spaces"), Guest: "/extra", ReadOnly: true}
 	if err := os.Mkdir(mount.Host, 0o700); err != nil {
 		t.Fatal(err)
@@ -157,7 +159,7 @@ func TestChildLaunchUsesInheritedGrantsWithoutSaving(t *testing.T) {
 		return baseRunner(bin, args, io)
 	}
 	f.run(t, 0, "--spawn-input", socket, "--workspace", "--agent", "pi", "--profile", "work",
-		"--clear-env", "--clear-mounts", "--clear-allow-private")
+		"--clear-env", "--clear-mounts", "--clear-credentials", "--clear-allow-private")
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -171,12 +173,12 @@ func TestChildLaunchUsesInheritedGrantsWithoutSaving(t *testing.T) {
 		}
 	}
 	log := strings.Join(f.argv, "\n") + f.errOut.String() + f.out.String()
-	for _, forbidden := range []string{"inherited env", "inherited credential", "NOOK_TEST_OLD_ENV", ":/stale"} {
+	for _, forbidden := range []string{"inherited env", "inherited credential", "NOOK_TEST_OLD_ENV", "NOOK_TEST_OLD_KEY", ":/stale"} {
 		if strings.Contains(log, forbidden) {
 			t.Fatal("child launch leaked values or used stale grants")
 		}
 	}
-	if selected := f.load(t).Projects[f.project].Agents["pi"]; len(selected.EnvNames) != 0 || len(selected.Mounts) != 0 {
+	if selected := f.load(t).Projects[f.project].Agents["pi"]; len(selected.EnvNames) != 0 || len(selected.Mounts) != 0 || len(selected.CredentialSpecs) != 0 {
 		t.Fatal("child saved inherited grants")
 	}
 	f.run(t, 0)
@@ -190,7 +192,7 @@ func TestChildSettingsAndPromptAreConstrained(t *testing.T) {
 		t.Run(adapter.Spec().Name, func(t *testing.T) {
 			task := "--print\n@file\n$(echo shell)"
 			selection := config.Project{Profile: "existing", VM: config.Defaults(), Network: "ask",
-				EnvNames: []string{"SECRET"}, AllowHosts: []string{"api.example.com"},
+				EnvNames: []string{"SECRET"}, CredentialSpecs: []string{testBinding}, AllowHosts: []string{"api.example.com"},
 				Mounts: []config.Mount{{Host: "/one", Guest: "/secret"}}, AllowPrivate: []string{"10.0.0.0/8"}}
 			args := childArgs(adapter, "child-image", selection, task)
 			sep := slices.Index(args, "--")
@@ -199,12 +201,12 @@ func TestChildSettingsAndPromptAreConstrained(t *testing.T) {
 				t.Fatal(args)
 			}
 			flags := args[:sep]
-			for _, required := range []string{"--workspace", "--clear-env", "--clear-mounts", "--clear-allow-private", "api.example.com", "ask", "existing", "child-image"} {
+			for _, required := range []string{"--workspace", "--clear-env", "--clear-mounts", "--clear-credentials", "--clear-allow-private", "api.example.com", "ask", "existing", "child-image"} {
 				if !slices.Contains(flags, required) {
 					t.Fatalf("missing %s: %v", required, args)
 				}
 			}
-			for _, forbidden := range []string{"--allow-spawn", "--env", "--mount", "--credential", "--allow-private", "10.0.0.0/8", "SECRET"} {
+			for _, forbidden := range []string{"--allow-spawn", "--env", "--mount", "--credential", testBinding, "--allow-private", "10.0.0.0/8", "SECRET"} {
 				if slices.Contains(flags, forbidden) {
 					t.Fatalf("unexpected %s: %v", forbidden, args)
 				}

@@ -146,7 +146,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 		}
 		create = append(create, "--label", CloneProjectLabel+"="+cloneProject)
 	}
-	credentialNames, err := CredentialEnvNames(credentialSpecs)
+	credentialNames, err := config.CredentialEnvNames(credentialSpecs)
 	if err != nil {
 		fmt.Fprintln(streams.Err, "nook:", err)
 		return 1
@@ -157,7 +157,7 @@ func Launch(binary string, args []string, streams IO) (code int) {
 			fmt.Fprintln(streams.Err, "nook: invalid host allowlist policy; refusing launch")
 			return 1
 		}
-		if err := ValidateCredentialHosts(credentialSpecs, hosts); err != nil {
+		if err := config.ValidateCredentialHosts(credentialSpecs, hosts); err != nil {
 			fmt.Fprintln(streams.Err, "nook:", err)
 			return 1
 		}

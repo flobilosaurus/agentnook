@@ -1,4 +1,4 @@
-package vm
+package config
 
 import (
 	"errors"
@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/flobilosaurus/agentnook/internal/config"
 )
 
 var (
@@ -28,7 +26,7 @@ func CredentialEnvNames(specs []string) ([]string, error) {
 		if !hasName || !hasTarget || !credentialName.MatchString(name) {
 			return nil, invalid
 		}
-		if _, err := config.NormalizeEnvNames([]string{variable}); err != nil {
+		if _, err := NormalizeEnvNames([]string{variable}); err != nil {
 			return nil, invalid
 		}
 		hosts, modifiers, more := strings.Cut(targets, ":")

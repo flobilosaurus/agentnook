@@ -49,15 +49,16 @@ func (r Resources) Validate() error {
 }
 
 type Project struct {
-	Profile        string   `toml:"profile"`
-	VM             Options  `toml:"vm"`
-	Mounts         []Mount  `toml:"mounts,omitempty"`
-	NoWorkspace    bool     `toml:"no_workspace,omitempty"`
-	CloneWorkspace bool     `toml:"clone_workspace,omitempty"`
-	EnvNames       []string `toml:"env,omitempty"`     // Host variable names only, never values.
-	Network        string   `toml:"network,omitempty"` // Empty/full skips approvals; all modes block private targets.
-	AllowPrivate   []string `toml:"allow_private,omitempty"`
-	AllowHosts     []string `toml:"allow_hosts,omitempty"`
+	Profile         string   `toml:"profile"`
+	VM              Options  `toml:"vm"`
+	Mounts          []Mount  `toml:"mounts,omitempty"`
+	NoWorkspace     bool     `toml:"no_workspace,omitempty"`
+	CloneWorkspace  bool     `toml:"clone_workspace,omitempty"`
+	EnvNames        []string `toml:"env,omitempty"`         // Host variable names only, never values.
+	CredentialSpecs []string `toml:"credentials,omitempty"` // Binding specs only, never secret values.
+	Network         string   `toml:"network,omitempty"`     // Empty/full skips approvals; all modes block private targets.
+	AllowPrivate    []string `toml:"allow_private,omitempty"`
+	AllowHosts      []string `toml:"allow_hosts,omitempty"`
 }
 
 func (p Project) GuestOnlyWorkspace() bool { return p.NoWorkspace || p.CloneWorkspace }
@@ -289,6 +290,9 @@ func (c Config) Validate() error {
 			}
 			if _, err := NormalizeEnvNames(project.EnvNames); err != nil {
 				return fmt.Errorf("project %q: env: %w", path, err)
+			}
+			if _, err := CredentialEnvNames(project.CredentialSpecs); err != nil {
+				return fmt.Errorf("project %q: credentials: %w", path, err)
 			}
 		}
 	}

@@ -15,7 +15,6 @@ import (
 	"github.com/flobilosaurus/agentnook/internal/herdr"
 	"github.com/flobilosaurus/agentnook/internal/paths"
 	"github.com/flobilosaurus/agentnook/internal/spawn"
-	"github.com/flobilosaurus/agentnook/internal/vm"
 )
 
 const maxSpawnInput = 8 << 20
@@ -50,7 +49,7 @@ func (s spawnInheritance) capture(envNames []string, mounts []config.Mount, cred
 	if s.credentials {
 		grants.CredentialSpecs = credentialSpecs
 		var err error
-		credentialNames, err = vm.CredentialEnvNames(credentialSpecs)
+		credentialNames, err = config.CredentialEnvNames(credentialSpecs)
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +119,7 @@ func childArgs(adapter agents.Agent, image string, selection config.Project, tas
 	}
 	args := []string{"--workspace", "--agent", adapter.Spec().Name, "--profile", selection.Profile, "--image", image,
 		"--cpus", strconv.Itoa(selection.VM.CPUs), "--mem", strconv.Itoa(selection.VM.Memory), "--storage", strconv.Itoa(selection.VM.Storage),
-		"--clear-mounts", "--clear-env", "--clear-allow-private", "--network", network}
+		"--clear-mounts", "--clear-env", "--clear-credentials", "--clear-allow-private", "--network", network}
 	if len(selection.AllowHosts) == 0 {
 		args = append(args, "--clear-allow-hosts")
 	}

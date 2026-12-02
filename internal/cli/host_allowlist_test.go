@@ -56,10 +56,10 @@ func TestHostAllowlistPersistsPerProjectAndAgent(t *testing.T) {
 	t.Chdir(f.project)
 	f.run(t, 0, "--agent", "pi")
 	check(want)
-	if len(launchFlagValues(f.argv, "--credential")) > 0 {
-		t.Fatal("credential was persisted", f.argv)
+	if !slices.Equal(launchFlagValues(f.argv, "--credential"), []string{"api=API_KEY@api.example.com"}) {
+		t.Fatal("credential was not reused", f.argv)
 	}
-	f.run(t, 0, "--allow-host", "new.example.com")
+	f.run(t, 0, "--allow-host", "new.example.com", "--clear-credentials")
 	check([]string{"new.example.com"})
 	f.run(t, 0, "--clear-allow-hosts")
 	check(nil)
